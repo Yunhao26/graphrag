@@ -4,7 +4,7 @@ from langchain_openai import ChatOpenAI
 import os
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv('../.env')
 
 def get_embeddings_model():
     model = OpenAIEmbeddings(
