@@ -20,6 +20,14 @@ class ManualEditManager:
         """初始化手动编辑同步管理器"""
         self.console = Console()
         self.graph = get_db_manager().graph
+
+        # 先预备生成空属性
+        self.graph.query("""
+        MATCH (e:`__Entity__`)
+        SET e.manual_edit = coalesce(e.manual_edit, false),
+            e.protected = coalesce(e.protected, false)
+        """)
+
         
         # 性能计时器
         self.detection_time = 0
@@ -41,11 +49,15 @@ class ManualEditManager:
             # 添加时间戳触发器追踪节点和关系的创建/修改时间
             self.graph.query("""
             CALL apoc.trigger.add(
-                'updateTimestamps',
-                'UNWIND apoc.trigger.nodesByLabel({},"__Entity__") AS n 
-                 SET n.updated_at = datetime(), 
-                     n.created_at = CASE WHEN exists(n.created_at) THEN n.created_at ELSE datetime() END',
-                {phase: 'after'}
+            'updateTimestamps',
+            '
+            UNWIND $assignedLabels AS label
+            UNWIND $createdNodes AS n
+            WITH n WHERE label = "__Entity__" AND label IN labels(n)
+            SET n.updated_at = datetime(),
+                n.created_at = coalesce(n.created_at, datetime())
+            ',
+            {phase: 'after'}
             )
             """)
             
@@ -54,11 +66,15 @@ class ManualEditManager:
             # 添加关系时间戳触发器
             self.graph.query("""
             CALL apoc.trigger.add(
-                'updateRelTimestamps',
-                'UNWIND apoc.trigger.relationships({}) AS r 
-                 SET r.updated_at = datetime(), 
-                     r.created_at = CASE WHEN exists(r.created_at) THEN r.created_at ELSE datetime() END',
-                {phase: 'after'}
+            'updateTimestamps',
+            '
+            UNWIND $assignedLabels AS label
+            UNWIND $createdNodes AS n
+            WITH n WHERE label = "__Entity__" AND label IN labels(n)
+            SET n.updated_at = datetime(),
+                n.created_at = coalesce(n.created_at, datetime())
+            ',
+            {phase: 'after'}
             )
             """)
             
@@ -80,9 +96,9 @@ class ManualEditManager:
         # 1. 检测手动创建的实体节点
         manual_entity_query = """
         MATCH (e:`__Entity__`)
-        WHERE e.manual_edit = true 
-           OR e.created_by IS NOT NULL
-           OR e.edited_by IS NOT NULL
+        WHERE (e.manual_edit IS NOT NULL AND e.manual_edit = true)
+            OR (e.created_by IS NOT NULL)
+            OR (e.edited_by IS NOT NULL)
         RETURN count(e) AS manual_entities
         """
         
@@ -105,8 +121,8 @@ class ManualEditManager:
         # 如果支持时间戳追踪，则可以通过比较创建时间和文档处理时间来识别
         timestamp_query = """
         MATCH (e:`__Entity__`) 
-        WHERE exists(e.created_at) 
-          AND NOT exists(e.generated_by_system)
+        WHERE e.created_at IS NOT NULL 
+          AND e.generated_by_system IS NULL
         RETURN count(e) AS timestamp_entities
         """
         
