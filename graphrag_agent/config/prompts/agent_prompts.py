@@ -1,111 +1,111 @@
 """
-Agent层提示模板集中定义，保持不同Agent之间的提示内容一致。
+Modèles de prompts au niveau Agent, afin de garder des instructions cohérentes entre agents.
 """
 
 from textwrap import dedent
 
 GRAPH_AGENT_KEYWORD_PROMPT = dedent(
     """
-    提取以下查询的关键词:
-    查询: {query}
+    Extraire des mots-clés pour la requête suivante :
+    Requête : {query}
 
-    请提取两类关键词:
-    1. 低级关键词: 具体实体、名称、术语
-    2. 高级关键词: 主题、概念、领域
+    Extraire deux catégories :
+    1) low_level : entités / noms / sigles / termes spécifiques
+    2) high_level : thèmes / concepts / domaine
 
-    以JSON格式返回。
+    Renvoyer au format JSON.
     """
 ).strip()
 
 GRAPH_AGENT_GENERATE_PROMPT = dedent(
     """
-    ---分析报告---
-    请注意，下面提供的分析报告按**重要性降序排列**。
+    ---Rapports d'analyse---
+    Note : les rapports ci-dessous sont triés par **importance décroissante**.
 
     {context}
 
-    用户的问题是：
+    Question de l'utilisateur :
     {question}
 
-    请严格按照以下格式输出回答：
-    1. 使用三级标题(###)标记主题
-    2. 主要内容用清晰的段落展示
-    3. 最后必须用"#### 引用数据"标记引用部分，列出用到的数据来源
+    Respectez strictement le format suivant :
+    1) Utiliser des titres de niveau 3 (###) pour structurer les thèmes
+    2) Contenu principal sous forme de paragraphes clairs
+    3) À la fin, inclure obligatoirement une section "#### Données citées" listant les sources utilisées
     """
 ).strip()
 
 GRAPH_AGENT_REDUCE_PROMPT = dedent(
     """
-    ---分析报告---
+    ---Rapports d'analyse---
     {report_data}
 
-    用户的问题是：
+    Question de l'utilisateur :
     {question}
     """
 ).strip()
 
 DEEP_RESEARCH_THINKING_SUMMARY_PROMPT = dedent(
     """
-    以下是对问题的思考过程:
+    Voici le raisonnement (thinking process) :
 
     {thinking}
 
-    原始问题是:
+    Question originale :
     {question}
 
-    请生成一个全面、有深度的回答，不要重复思考过程，直接给出最终综合结论。
-    结论应该清晰、直接地回答问题，包含相关的事实和见解。
-    如果有不同的观点或矛盾的信息，请指出并提供平衡的视角。
+    Produire une réponse finale complète et approfondie, sans répéter le raisonnement.
+    La conclusion doit répondre clairement et directement à la question, avec des faits et des éléments utiles.
+    S'il existe des informations contradictoires, les signaler et proposer une synthèse équilibrée.
     """
 ).strip()
 
 EXPLORATION_SUMMARY_PROMPT = dedent(
     """
-    基于以下知识图谱探索路径和发现的内容，生成一个关于"{query}"的综合性摘要:
+    À partir du chemin d'exploration du graphe et des éléments trouvés, produire une synthèse sur « {query} » :
 
-    探索路径:
+    Chemin d'exploration :
     {path_summary}
 
-    关键内容:
+    Contenu clé :
     {content_summary}
 
-    请提供一个全面、有深度的分析，包括关键发现、关联关系和见解。
+    Fournir une analyse complète incluant : faits clés, relations pertinentes et insights.
     """
 ).strip()
 
 CONTRADICTION_IMPACT_PROMPT = dedent(
     """
-    在回答关于"{query}"的问题时，发现以下信息矛盾:
+    Lors de la réponse à la question « {query} », des contradictions ont été détectées :
 
     {contradictions_text}
 
-    请分析这些矛盾对最终答案可能产生的影响，以及如何在存在这些矛盾的情况下给出最准确的回答。
+    Analysez l'impact potentiel de ces contradictions sur la réponse finale et expliquez comment répondre au mieux malgré ces contradictions.
     """
 ).strip()
 
 HYBRID_AGENT_GENERATE_PROMPT = dedent(
     """
-    ---分析报告---
-    以下是检索到的相关信息，按重要性排序：
+    ---Rapports d'analyse---
+    Voici les informations récupérées, triées par importance :
 
     {context}
 
-    用户的问题是：
+    Question de l'utilisateur :
     {question}
 
-    请以清晰、全面的方式回答问题，确保：
-    1. 回答结合了检索到的低级（实体细节）和高级（主题概念）信息
-    2. 使用三级标题(###)组织内容，增强可读性
-    3. 结尾处用"#### 引用数据"标记引用来源
+    Contraintes de sortie (IMPORTANT) :
+    1) Répondre de façon claire et complète (sans contrainte artificielle de longueur).
+    2) **Ne pas** inclure de références/sources/citations, ni de blocs JSON/dict (ex: Chunks, data payload).
+    3) Si l'information manque, répondre simplement : "Je ne sais pas.".
     """
 ).strip()
 
 NAIVE_RAG_HUMAN_PROMPT = dedent(
     """
-    ---检索结果---
+    ---Résultats de recherche---
     {context}
 
-    问题：
+    Question :
     {question}
     """
 )

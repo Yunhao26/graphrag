@@ -1,63 +1,214 @@
 import re
 import shutup
 shutup.please()
-import jieba
-import jieba.analyse
+
+try:
+    import jieba
+    import jieba.analyse
+except Exception:  # pragma: no cover - optional dependency at runtime
+    jieba = None
 
 
 def extract_smart_keywords(query):
     """
-    使用jieba智能提取中文关键词
+    Extrait des mots-clés utiles depuis une requête utilisateur (ZH ou FR/EN).
     
     Args:
-        query: 用户查询文本
+        query: texte de la requête utilisateur
         
     Returns:
-        list: 提取的关键词列表
+        list: liste de mots-clés
     """
     if not query:
         return []
-        
-    try:        
-        # 常见的停用词
-        stop_words = ['什么', '之间', '发生', '关系', '的', '和', '有', '是', '在', '了', '吗',
-                     '为什么', '如何', '怎么', '怎样', '请问', '告诉', '我', '你', '他', '她', '它',
-                     '们', '这个', '那个', '这些', '那些', '一个', '一些', '一下', '地', '得', '着']
-        
-        # 使用TF-IDF提取关键词
-        tfidf_keywords = jieba.analyse.extract_tags(query, topK=3)
-        
-        # 使用TextRank提取关键词
-        textrank_keywords = jieba.analyse.textrank(query, topK=3)
-        
-        # 使用精确模式分词提取2个字以上的词
-        seg_list = jieba.cut(query, cut_all=False)
-        seg_words = [word for word in seg_list if len(word) >= 2 and word not in stop_words]
-        
-        # 合并关键词并去重
-        all_keywords = list(set(tfidf_keywords + textrank_keywords + seg_words))
-        
-        # 按长度排序，优先使用长词
-        all_keywords.sort(key=len, reverse=True)
-        
-        # 如果关键词超过5个，只取前5个
-        result = all_keywords[:5] if len(all_keywords) > 5 else all_keywords
-        
-        # 如果没有提取到关键词，尝试直接提取实体名称
-        if not result:
-            # 匹配实体名称
-            entity_names = re.findall(r'[\u4e00-\u9fa5]{2,}', query)
-            result = [name for name in entity_names if name not in stop_words]
-        
-        return result
-        
-    except ImportError:
-        print("jieba库未安装，使用简单分词")
-        # 回退到简单的正则匹配
-        words = re.findall(r'[\u4e00-\u9fa5]{2,}|[a-zA-Z]{2,}', query)
-        stop_words = ['什么', '之间', '发生', '关系', '的', '和', '有', '是', '在', '了', '吗']
-        return [w for w in words if w not in stop_words]
+
+    def _has_cjk(text: str) -> bool:
+        return bool(re.search(r"[\u4e00-\u9fff]", text))
+
+    # --- ZH path (jieba) ---
+    if _has_cjk(query) and jieba is not None:
+        try:
+            stop_words_zh = {
+                "什么",
+                "之间",
+                "发生",
+                "关系",
+                "的",
+                "和",
+                "有",
+                "是",
+                "在",
+                "了",
+                "吗",
+                "为什么",
+                "如何",
+                "怎么",
+                "怎样",
+                "请问",
+                "告诉",
+                "我",
+                "你",
+                "他",
+                "她",
+                "它",
+                "们",
+                "这个",
+                "那个",
+                "这些",
+                "那些",
+                "一个",
+                "一些",
+                "一下",
+                "地",
+                "得",
+                "着",
+            }
+
+            tfidf_keywords = jieba.analyse.extract_tags(query, topK=3)
+            textrank_keywords = jieba.analyse.textrank(query, topK=3)
+
+            seg_list = jieba.cut(query, cut_all=False)
+            seg_words = [
+                word for word in seg_list if len(word) >= 2 and word not in stop_words_zh
+            ]
+
+            all_keywords = list(set(tfidf_keywords + textrank_keywords + seg_words))
+            all_keywords.sort(key=len, reverse=True)
+            result = all_keywords[:5] if len(all_keywords) > 5 else all_keywords
+
+            if not result:
+                entity_names = re.findall(r"[\u4e00-\u9fff]{2,}", query)
+                result = [name for name in entity_names if name not in stop_words_zh]
+
+            return result
+        except Exception as e:
+            print(f"Extraction mots-clés (ZH) échouée: {e}")
+            return [query]
+
+    # --- FR/EN path (simple regex) ---
+    try:
+        # Words with accents + apostrophes (FR), numbers and underscores/hyphens.
+        tokens = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9][A-Za-zÀ-ÖØ-öø-ÿ0-9'’_-]*", query)
+        tokens_norm = [t.strip("'-_").lower() for t in tokens if t.strip("'-_")]
+
+        stop_fr = {
+            "le",
+            "la",
+            "les",
+            "un",
+            "une",
+            "des",
+            "du",
+            "de",
+            "d",
+            "et",
+            "ou",
+            "a",
+            "au",
+            "aux",
+            "en",
+            "dans",
+            "sur",
+            "pour",
+            "par",
+            "avec",
+            "sans",
+            "ce",
+            "cet",
+            "cette",
+            "ces",
+            "qui",
+            "que",
+            "quoi",
+            "dont",
+            "où",
+            "est",
+            "sont",
+            "être",
+            "été",
+            "faire",
+            "comment",
+            "pourquoi",
+            "quel",
+            "quelle",
+            "quels",
+            "quelles",
+            "quand",
+            "combien",
+            "plus",
+            "moins",
+            "tous",
+            "toutes",
+            "tout",
+            "toute",
+            "vos",
+            "votre",
+            "vous",
+            "nous",
+            "notre",
+            "nos",
+            "je",
+            "tu",
+            "il",
+            "elle",
+            "ils",
+            "elles",
+            "on",
+            "mon",
+            "ma",
+            "mes",
+        }
+        stop_en = {
+            "the",
+            "a",
+            "an",
+            "and",
+            "or",
+            "of",
+            "to",
+            "in",
+            "on",
+            "for",
+            "with",
+            "without",
+            "what",
+            "which",
+            "who",
+            "whom",
+            "when",
+            "where",
+            "why",
+            "how",
+            "is",
+            "are",
+            "was",
+            "were",
+            "be",
+            "been",
+            "being",
+            "i",
+            "you",
+            "we",
+            "they",
+            "he",
+            "she",
+            "it",
+        }
+
+        # frequency
+        freq: dict[str, int] = {}
+        for t in tokens_norm:
+            if len(t) < 2:
+                continue
+            if t in stop_fr or t in stop_en:
+                continue
+            freq[t] = freq.get(t, 0) + 1
+
+        if not freq:
+            return [query]
+
+        ranked = sorted(freq.items(), key=lambda kv: (kv[1], len(kv[0])), reverse=True)
+        return [w for w, _ in ranked[:8]]
     except Exception as e:
-        print(f"关键词提取失败: {e}")
-        # 最后回退到直接分割
+        print(f"Extraction mots-clés échouée: {e}")
         return [query]

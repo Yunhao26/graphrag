@@ -11,7 +11,7 @@ from frontend_config.settings import (
 )
 
 def init_session_state():
-    """初始化会话状态变量"""
+    """Initialiser les variables d'état de session."""
     if 'session_id' not in st.session_state:
         st.session_state.session_id = str(uuid.uuid4())
     if 'messages' not in st.session_state:
@@ -27,11 +27,11 @@ def init_session_state():
     if 'use_deeper_tool' not in st.session_state:
         st.session_state.use_deeper_tool = DEFAULT_USE_DEEPER_TOOL
     
-    # 流式响应设置 - 默认启用，但调试模式下自动禁用
+    # Réponse en streaming - activée par défaut, désactivée automatiquement en mode debug
     if 'use_stream' not in st.session_state:
         st.session_state.use_stream = DEFAULT_USE_STREAM
     if st.session_state.debug_mode:
-        # 确保调试模式下禁用流式响应
+        # Assurer la désactivation du streaming en mode debug
         st.session_state.use_stream = False
         
     if 'kg_data' not in st.session_state:
@@ -39,7 +39,7 @@ def init_session_state():
     if 'source_content' not in st.session_state:
         st.session_state.source_content = None
     if 'current_tab' not in st.session_state:
-        st.session_state.current_tab = "执行轨迹"
+        st.session_state.current_tab = "Trace d'exécution"
     if 'kg_display_settings' not in st.session_state:
         st.session_state.kg_display_settings = DEFAULT_KG_SETTINGS
     if 'feedback_given' not in st.session_state:
@@ -51,7 +51,7 @@ def init_session_state():
     if 'current_kg_message' not in st.session_state:
         st.session_state.current_kg_message = None
     
-    # 知识图谱管理相关状态
+    # État lié à la gestion du graphe
     if 'entity_to_update' not in st.session_state:
         st.session_state.entity_to_update = None
     if 'found_relations' not in st.session_state:
@@ -63,8 +63,8 @@ def init_session_state():
 
     if 'cache' not in st.session_state:
         st.session_state.cache = {
-            'source_info': {},  # 源文件信息缓存
-            'knowledge_graphs': {},  # 知识图谱缓存
-            'vector_search_results': {},  # 向量搜索结果缓存
-            'api_responses': {},  # API响应缓存
+            'source_info': {},  # cache des infos de sources
+            'knowledge_graphs': {},  # cache des graphes
+            'vector_search_results': {},  # cache des résultats de recherche vectorielle
+            'api_responses': {},  # cache des réponses API
         }

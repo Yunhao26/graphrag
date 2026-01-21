@@ -1,7 +1,7 @@
 """
-提示模板统一注册入口。
+Point d'entrée unique pour enregistrer les modèles de prompts.
 
-所有提示模板常量集中在此包中，确保配置一致。
+Toutes les constantes de prompts sont centralisées ici afin de garantir la cohérence de configuration.
 """
 
 from graphrag_agent.config.prompts.graph_prompts import (
@@ -86,7 +86,7 @@ from graphrag_agent.config.prompts.reporter_prompts import (
 )
 
 __all__ = [
-    # 图谱构建相关模板
+    # Prompts : construction du graphe
     "system_template_build_graph",
     "human_template_build_graph",
     "system_template_build_index",
@@ -94,7 +94,7 @@ __all__ = [
     "community_template",
     "COMMUNITY_SUMMARY_PROMPT",
     "entity_alignment_prompt",
-    # 搜索工具模板
+    # Prompts : outils de recherche
     "LOCAL_SEARCH_CONTEXT_PROMPT",
     "LOCAL_SEARCH_KEYWORD_PROMPT",
     "GLOBAL_SEARCH_MAP_PROMPT",
@@ -102,7 +102,7 @@ __all__ = [
     "GLOBAL_SEARCH_KEYWORD_PROMPT",
     "HYBRID_TOOL_QUERY_PROMPT",
     "NAIVE_SEARCH_QUERY_PROMPT",
-    # Agent层模板
+    # Prompts : couche Agent
     "GRAPH_AGENT_KEYWORD_PROMPT",
     "GRAPH_AGENT_GENERATE_PROMPT",
     "GRAPH_AGENT_REDUCE_PROMPT",
@@ -111,13 +111,13 @@ __all__ = [
     "CONTRADICTION_IMPACT_PROMPT",
     "HYBRID_AGENT_GENERATE_PROMPT",
     "NAIVE_RAG_HUMAN_PROMPT",
-    # 问答阶段模板
+    # Prompts : QA
     "NAIVE_PROMPT",
     "LC_SYSTEM_PROMPT",
     "MAP_SYSTEM_PROMPT",
     "REDUCE_SYSTEM_PROMPT",
     "contextualize_q_system_prompt",
-    # 深度推理模板
+    # Prompts : raisonnement
     "BEGIN_SEARCH_QUERY",
     "END_SEARCH_QUERY",
     "BEGIN_SEARCH_RESULT",
@@ -137,15 +137,15 @@ __all__ = [
     "COUNTERFACTUAL_COMPARISON_PROMPT",
     "SEARCH_RESULT_COMPARISON_PROMPT",
     "SEARCH_MULTI_HYPOTHESIS_PROMPT",
-    # 计划层模板
+    # Prompts : planification
     "TASK_DECOMPOSE_PROMPT",
     "CLARIFY_PROMPT",
     "PLAN_REVIEW_PROMPT",
-    # 执行层模板
+    # Prompts : exécution
     "EXECUTE_PROMPT",
     "REFLECT_PROMPT",
     "REPLAN_PROMPT",
-    # 报告层模板
+    # Prompts : reporting
     "OUTLINE_PROMPT",
     "SECTION_WRITE_PROMPT",
     "CONSISTENCY_CHECK_PROMPT",

@@ -3,92 +3,100 @@ from utils.api import clear_chat
 from frontend_config.settings import examples
 
 def display_sidebar():
-    """显示应用侧边栏"""
+    """Afficher la barre latérale de l'application."""
     with st.sidebar:
         st.title("📚 GraphRAG")
         st.markdown("---")
         
-        # Agent选择部分
-        st.header("Agent 选择")
+        # Sélection de l'agent
+        st.header("Sélection de l'agent")
         agent_type = st.radio(
-            "选择检索策略:",
+            "Choisir la stratégie de recherche :",
             ["graph_agent", "hybrid_agent", "naive_rag_agent", "deep_research_agent", "fusion_agent"],
             index=0 if st.session_state.agent_type == "graph_agent" 
                     else (1 if st.session_state.agent_type == "hybrid_agent" 
                          else (2 if st.session_state.agent_type == "naive_rag_agent" 
                               else (3 if st.session_state.agent_type == "deep_research_agent"
                                    else 4))),
-            help="graph_agent：使用知识图谱的局部与全局搜索；hybrid_agent：使用混合搜索方式；naive_rag_agent：使用朴素RAG；deep_research_agent：私域深度研究；fusion_agent：融合式图谱Agent",
+            help=(
+                "graph_agent : recherche locale + globale sur le graphe ; "
+                "hybrid_agent : recherche hybride (graphe + sémantique) ; "
+                "naive_rag_agent : RAG vectoriel simple ; "
+                "deep_research_agent : recherche approfondie multi-étapes ; "
+                "fusion_agent : analyse fusionnée basée sur plusieurs techniques."
+            ),
             key="sidebar_agent_type"
         )
-        # 更新全局agent_type
+        # Mettre à jour l'agent global
         st.session_state.agent_type = agent_type
 
-        # 思考过程选项 - 仅当选择 deep_research_agent 时显示
+        # Options de raisonnement (uniquement pour deep_research_agent)
         if agent_type == "deep_research_agent":
-            # 思考过程选项
-            show_thinking = st.checkbox("显示推理过程", 
+            # Afficher le raisonnement
+            show_thinking = st.checkbox("Afficher le raisonnement", 
                                     value=st.session_state.get("show_thinking", False), 
                                     key="sidebar_show_thinking",
-                                    help="显示AI的思考过程")
-            # 更新全局 show_thinking
+                                    help="Afficher le processus de raisonnement de l'IA")
+            # Mettre à jour show_thinking
             st.session_state.show_thinking = show_thinking
             
-            # 添加增强版工具选择
-            use_deeper = st.checkbox("使用增强版研究工具", 
+            # Outil avancé
+            use_deeper = st.checkbox("Utiliser l'outil de recherche avancé", 
                                 value=st.session_state.get("use_deeper_tool", True), 
                                 key="sidebar_use_deeper",
-                                help="启用社区感知和知识图谱增强功能")
-            # 更新全局 use_deeper_tool
+                                help="Activer l'amélioration via détection de communautés et enrichissement du graphe")
+            # Mettre à jour use_deeper_tool
             st.session_state.use_deeper_tool = use_deeper
             
-            # 添加工具说明
+            # Description de l'outil
             if use_deeper:
-                st.info("增强版研究工具：整合社区感知和知识图谱增强，实现更深度的多级推理")
+                st.info(
+                    "Outil avancé : combine détection de communautés et enrichissement du graphe "
+                    "pour un raisonnement multi-niveaux plus profond."
+                )
             else:
-                st.info("标准版研究工具：实现基础的多轮推理和搜索")
+                st.info("Outil standard : recherche et raisonnement multi-étapes de base.")
                 
         elif "show_thinking" in st.session_state:
-            # 如果切换到其他Agent类型，重置show_thinking为False
+            # Si l'agent change, réinitialiser l'affichage du raisonnement
             st.session_state.show_thinking = False
         
         st.markdown("---")
         
-        # 系统设置部分 - 组合调试模式和响应设置
-        st.header("系统设置")
+        # Paramètres (debug + streaming)
+        st.header("Paramètres")
         
-        # 调试选项
-        debug_mode = st.checkbox("启用调试模式", 
+        # Mode debug
+        debug_mode = st.checkbox("Activer le mode debug", 
                                value=st.session_state.debug_mode, 
                                key="sidebar_debug_mode",
-                               help="显示执行轨迹、知识图谱和源内容")
+                               help="Afficher la trace d'exécution, le graphe de connaissances et les sources")
         
-        # 当调试模式切换时，处理流式响应状态
+        # Si on active le debug, désactiver le streaming
         previous_debug_mode = st.session_state.debug_mode
         if debug_mode != previous_debug_mode:
             if debug_mode:
-                # 启用调试模式时，禁用流式响应
+                # Désactiver le streaming en mode debug
                 st.session_state.use_stream = False
         
-        # 更新全局debug_mode
+        # Mettre à jour debug_mode
         st.session_state.debug_mode = debug_mode
         
-        # 添加流式响应选项（仅当调试模式未启用时显示）
+        # Streaming (seulement si debug désactivé)
         if not debug_mode:
-            use_stream = st.checkbox("使用流式响应", 
+            use_stream = st.checkbox("Utiliser la réponse en streaming", 
                                    value=st.session_state.get("use_stream", True), 
                                    key="sidebar_use_stream",
-                                   help="启用流式响应，实时显示生成结果")
-            # 更新全局 use_stream
+                                   help="Afficher la génération en temps réel")
+            # Mettre à jour use_stream
             st.session_state.use_stream = use_stream
         else:
-            # 在调试模式下显示提示
-            st.info("调试模式下已禁用流式响应")
+            st.info("Le streaming est désactivé en mode debug.")
         
         st.markdown("---")
         
-        # 示例问题部分
-        st.header("示例问题")
+        # Exemples de questions
+        st.header("Exemples de questions")
         example_questions = examples
         
         for question in example_questions:
@@ -101,18 +109,18 @@ def display_sidebar():
         
         st.markdown("---")
         
-        # 项目信息
+        # À propos
         st.markdown("""
-        ### 关于
-        这个 GraphRAG 演示基于本地文档建立的知识图谱，可以使用不同的Agent策略回答问题。
+        ### À propos
+        Cette démo GraphRAG construit un graphe de connaissances à partir de documents locaux et répond via différentes stratégies d'agents.
         
-        **调试模式**可查看:
-        - 执行轨迹
-        - 知识图谱可视化
-        - 原始文本内容
-        - 性能监控
+        Le **mode debug** permet d'afficher :
+        - Trace d'exécution
+        - Visualisation du graphe
+        - Contenu source
+        - Monitoring des performances
         """)
         
-        # 重置按钮
-        if st.button("🗑️ 清除对话历史", key="clear_chat"):
+        # Bouton reset
+        if st.button("🗑️ Effacer l'historique", key="clear_chat"):
             clear_chat()

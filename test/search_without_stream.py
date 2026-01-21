@@ -9,10 +9,10 @@ from graphrag_agent.agents.fusion_agent import FusionGraphRAGAgent
 
 TEST_CONFIG = {
     "queries": [
-        "优秀学生的申请条件是什么？",
-        # "学业奖学金有多少钱？",
-        # "大学英语考试的标准是什么？",
-        # "小明同学旷课了30学时，又私藏了吹风机，他还殴打了同学，他还能评选国家奖学金吗？",
+        "Cardif Elite Retraite 的保障范围是什么？",
+        "IPID-Solution-Prevoyance 中主要保障和免责条款有哪些？",
+        "Notice-Solution-Prevoyance 里的理赔流程怎么走？",
+        "cardif-protection-pro-notice 中对职业风险或保障范围是如何描述的？",
     ]
 }
 

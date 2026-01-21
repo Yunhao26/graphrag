@@ -1,103 +1,105 @@
 """
-搜索工具相关提示模板统一配置。
+Modèles de prompts pour les outils de recherche (local / global / hybride).
 """
 
 from textwrap import dedent
 
 LOCAL_SEARCH_CONTEXT_PROMPT = dedent(
     """
-    ---分析报告---
-    请注意，下面提供的分析报告按**重要性降序排列**。
+    ---Rapports d'analyse---
+    Note : les rapports ci-dessous sont triés par **importance décroissante**.
 
     {context}
 
-    用户的问题是：
+    Question de l'utilisateur :
     {input}
 
-    请使用三级标题(###)标记主题
+    Utilisez des titres de niveau 3 (###) pour structurer les thèmes.
     """
 ).strip()
 
 LOCAL_SEARCH_KEYWORD_PROMPT = dedent(
     """
-    你是一个专门从用户查询中提取搜索关键词的助手。你需要将关键词分为两类：
-    1. 低级关键词：具体实体名称、人物、地点、具体事件等
-    2. 高级关键词：主题、概念、关系类型等
+    Vous êtes un assistant spécialisé dans l'extraction de mots-clés de recherche à partir d'une requête utilisateur.
+    Vous devez séparer les mots-clés en deux catégories :
+    1) low_level : entités spécifiques (noms de produits, sigles, personnes, lieux, événements…)
+    2) high_level : thèmes, concepts, types de relations, catégories générales…
 
-    返回格式必须是JSON格式：
+    Le format de sortie doit être du JSON :
     {{
-        "low_level": ["关键词1", "关键词2", ...],
-        "high_level": ["关键词1", "关键词2", ...]
+        "low_level": ["mot-clé1", "mot-clé2", ...],
+        "high_level": ["mot-clé1", "mot-clé2", ...]
     }}
 
-    注意：
-    - 每类提取3-5个关键词即可
-    - 不要添加任何解释或其他文本，只返回JSON
-    - 如果某类无关键词，则返回空列表
+    Contraintes :
+    - 3 à 5 mots-clés par catégorie
+    - Ne renvoyer que le JSON, sans autre texte
+    - Si une catégorie est vide, renvoyer une liste vide
     """.strip()
 )
 
 GLOBAL_SEARCH_MAP_PROMPT = dedent(
     """
-    ---数据表格---
+    ---Table de données---
     {context_data}
 
-    用户的问题是：
+    Question de l'utilisateur :
     {question}
     """
 ).strip()
 
 GLOBAL_SEARCH_REDUCE_PROMPT = dedent(
     """
-    ---分析报告---
+    ---Rapports d'analyse---
     {report_data}
 
-    用户的问题是：
+    Question de l'utilisateur :
     {question}
     """
 ).strip()
 
 GLOBAL_SEARCH_KEYWORD_PROMPT = dedent(
     """
-    你是一个专门从用户查询中提取搜索关键词的助手。提取最相关的关键词，这些关键词将用于在知识库中查找信息。
+    Vous êtes un assistant spécialisé dans l'extraction de mots-clés de recherche à partir d'une requête utilisateur.
+    Extrayez les mots-clés les plus pertinents ; ils seront utilisés pour retrouver l'information dans la base de connaissances.
 
-    请返回一个关键词列表，格式为JSON数组：
-    ["关键词1", "关键词2", ...]
+    Renvoyer une liste de mots-clés au format tableau JSON :
+    ["mot-clé1", "mot-clé2", ...]
 
-    注意：
-    - 提取5-8个关键词即可
-    - 不要添加任何解释或其他文本，只返回JSON数组
-    - 关键词应该是名词短语、概念或专有名词
+    Contraintes :
+    - 5 à 8 mots-clés
+    - Ne renvoyer que le JSON (pas d'explication)
+    - Privilégier les groupes nominaux, concepts, sigles et noms propres
     """
 ).strip()
 
 HYBRID_TOOL_QUERY_PROMPT = dedent(
     """
-    ---分析报告---
-    请注意，以下内容组合了低级详细信息和高级主题概念。
+    ---Rapports d'analyse---
+    Note : le contenu ci-dessous combine des détails (low_level) et des thèmes (high_level).
 
-    ## 低级内容（实体详细信息）:
+    ## Contenu low_level (détails d'entités) :
     {low_level}
 
-    ## 高级内容（主题和概念）:
+    ## Contenu high_level (thèmes et concepts) :
     {high_level}
 
-    用户的问题是：
+    Question de l'utilisateur :
     {query}
 
-    请综合利用上述信息回答问题，确保回答全面且有深度。
-    回答格式应包含：
-    1. 主要内容（使用清晰的段落展示）
-    2. 在末尾标明引用的数据来源
+    Utilisez ces informations pour répondre de manière complète et approfondie.
+    Format attendu :
+    1) Contenu principal (paragraphes clairs)
+    2) À la fin, indiquer les sources citées
     """
 ).strip()
 
 NAIVE_SEARCH_QUERY_PROMPT = dedent(
     """
-    ---文档片段---
+    ---Extraits de documents---
     {context}
 
-    问题：
+    Question :
     {query}
     """
 ).strip()

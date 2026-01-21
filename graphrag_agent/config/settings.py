@@ -1,8 +1,10 @@
+import json
 import os
 from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
+import yaml
 
 # 统一加载环境变量，确保配置来源一致
 load_dotenv()
@@ -55,8 +57,24 @@ def _get_env_choice(key: str, choices: set[str], default: str) -> str:
 
 BASE_DIR = Path(__file__).resolve().parent.parent  # graphrag_agent包目录
 PROJECT_ROOT = BASE_DIR.parent  # 项目根目录
-FILES_DIR = PROJECT_ROOT / "files"
-FILE_REGISTRY_PATH = PROJECT_ROOT / "file_registry.json"  # 文件注册表路径
+
+
+def _get_env_path(key: str, default: Path) -> Path:
+    """获取路径型环境变量，支持相对路径（相对项目根目录）"""
+    raw = os.getenv(key)
+    if raw is None or raw.strip() == "":
+        return default
+
+    path = Path(raw.strip()).expanduser()
+    if not path.is_absolute():
+        path = (PROJECT_ROOT / path).resolve()
+    return path
+
+
+FILES_DIR = _get_env_path("FILES_DIR", PROJECT_ROOT / "files")
+FILE_REGISTRY_PATH = _get_env_path(
+    "FILE_REGISTRY_PATH", PROJECT_ROOT / "file_registry.json"
+)  # 文件注册表路径
 
 # ===== 知识库与系统参数 =====
 
@@ -85,6 +103,7 @@ relationship_types = [
     "管理",
     "权利义务",
     "互斥",
+    "AUTRE",  # type de repli (le prompt suppose que la dernière catégorie est "AUTRE")
 ]  # 知识图谱关系类型
 
 # 冲突解决策略：manual_first / auto_first / merge
@@ -125,6 +144,59 @@ examples = [
     "那上海市奖学金呢？",
 ]  # 前端示例问题
 
+
+def _load_kg_schema(schema_path: Path) -> dict:
+    """从 YAML/JSON 读取知识图谱 schema 配置"""
+    if not schema_path.exists():
+        return {}
+
+    suffix = schema_path.suffix.lower()
+    raw_text = schema_path.read_text(encoding="utf-8")
+
+    if suffix in {".yaml", ".yml"}:
+        data = yaml.safe_load(raw_text) or {}
+    elif suffix == ".json":
+        data = json.loads(raw_text or "{}")
+    else:
+        raise ValueError(
+            f"不支持的 schema 文件类型: {schema_path}（仅支持 .yaml/.yml/.json）"
+        )
+
+    if not isinstance(data, dict):
+        raise ValueError(f"schema 文件格式错误: 顶层必须是对象(dict)，当前为 {type(data)}")
+
+    return data
+
+
+_schema_path = os.getenv("KG_SCHEMA_PATH", "").strip()
+_default_schema_path = PROJECT_ROOT / "kg_schema.yaml"
+KG_SCHEMA_PATH = Path(_schema_path) if _schema_path else _default_schema_path
+if not KG_SCHEMA_PATH.is_absolute():
+    KG_SCHEMA_PATH = (PROJECT_ROOT / KG_SCHEMA_PATH).resolve()
+
+_kg_schema = _load_kg_schema(KG_SCHEMA_PATH) if KG_SCHEMA_PATH.exists() else {}
+
+# 支持从 kg_schema.yaml 覆盖关键字段（不影响通过 .env 覆盖的运行参数）
+KB_NAME = _kg_schema.get("kb_name", KB_NAME)
+theme = _kg_schema.get("theme", theme)
+entity_types = _kg_schema.get("entity_types", entity_types)
+relationship_types = _kg_schema.get("relationship_types", relationship_types)
+lc_description = _kg_schema.get("lc_description", lc_description)
+gl_description = _kg_schema.get("gl_description", gl_description)
+naive_description = _kg_schema.get("naive_description", naive_description)
+examples = _kg_schema.get("examples", examples)
+
+if not isinstance(entity_types, list) or not all(isinstance(x, str) for x in entity_types):
+    raise ValueError("kg_schema.yaml 的 entity_types 必须是字符串列表")
+if not isinstance(relationship_types, list) or not all(
+    isinstance(x, str) for x in relationship_types
+):
+    raise ValueError("kg_schema.yaml 的 relationship_types 必须是字符串列表")
+
+# Compatibilité avec la contrainte du prompt : le dernier type de relation doit idéalement être "AUTRE"
+if relationship_types and relationship_types[-1] != "AUTRE" and "AUTRE" not in relationship_types:
+    relationship_types = list(relationship_types) + ["AUTRE"]
+
 # ===== 性能优化配置 =====
 
 MAX_WORKERS = _get_env_int("MAX_WORKERS", 4) or 4  # 并行工作线程数
@@ -134,6 +206,19 @@ CHUNK_BATCH_SIZE = _get_env_int("CHUNK_BATCH_SIZE", 100) or 100  # 文本块批�
 EMBEDDING_BATCH_SIZE = _get_env_int("EMBEDDING_BATCH_SIZE", 64) or 64  # 向量批次
 LLM_BATCH_SIZE = _get_env_int("LLM_BATCH_SIZE", 5) or 5  # LLM 批次
 COMMUNITY_BATCH_SIZE = _get_env_int("COMMUNITY_BATCH_SIZE", 50) or 50  # 社区批次大小
+
+# Mode d'extraction du graphe (impacte la vitesse de construction)
+# - auto: comportement actuel (batch si corpus volumineux, sinon parallèle)
+# - batch: regrouper plusieurs chunks (moins d'appels, plus gros prompts)
+# - parallel: un chunk par appel, avec parallélisme via MAX_WORKERS
+GRAPH_EXTRACT_MODE = _get_env_choice(
+    "GRAPH_EXTRACT_MODE",
+    choices={"auto", "batch", "parallel"},
+    default="auto",
+)
+GRAPH_EXTRACT_BATCH_THRESHOLD = (
+    _get_env_int("GRAPH_EXTRACT_BATCH_THRESHOLD", 100) or 100
+)  # seuil (nb de chunks) au-delà duquel on préfère le mode batch en auto
 
 # ===== GDS 相关配置 =====
 
@@ -199,9 +284,10 @@ CACHE_SETTINGS = {
 
 # ===== Neo4j 连接配置 =====
 
-NEO4J_URI = os.getenv("NEO4J_URI", "")
-NEO4J_USERNAME = os.getenv("NEO4J_USERNAME", "")
-NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD", "")
+# 默认值与 docker-compose.yaml 保持一致，避免未配置 .env 时直接出现 driver=None
+NEO4J_URI = (os.getenv("NEO4J_URI") or "").strip() or "bolt://localhost:7687"
+NEO4J_USERNAME = (os.getenv("NEO4J_USERNAME") or "").strip() or "neo4j"
+NEO4J_PASSWORD = (os.getenv("NEO4J_PASSWORD") or "").strip() or "12345678"
 NEO4J_MAX_POOL_SIZE = _get_env_int("NEO4J_MAX_POOL_SIZE", 10) or 10
 NEO4J_REFRESH_SCHEMA = _get_env_bool("NEO4J_REFRESH_SCHEMA", False)
 
@@ -216,7 +302,24 @@ NEO4J_CONFIG = {
 # ===== LLM 与嵌入模型配置 =====
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "")
+
+# NOTE:
+# - Laisser `OPENAI_BASE_URL=` vide dans `.env` crée une variable d'environnement vide.
+#   Le client OpenAI (via httpx) peut alors tenter d'utiliser un base_url vide et lever
+#   `Request URL is missing an 'http://' or 'https://' protocol.` -> `APIConnectionError`.
+# - Pour éviter ce piège, on "désactive" explicitement la variable quand elle est vide.
+OPENAI_BASE_URL = (os.getenv("OPENAI_BASE_URL") or "").strip()
+if OPENAI_BASE_URL == "":
+    # Ne pas laisser un base_url vide traîner dans l'environnement.
+    os.environ.pop("OPENAI_BASE_URL", None)
+else:
+    # Normaliser le slash final (ex: .../v1/)
+    OPENAI_BASE_URL = OPENAI_BASE_URL.rstrip("/")
+    if not (OPENAI_BASE_URL.startswith("http://") or OPENAI_BASE_URL.startswith("https://")):
+        raise ValueError(
+            "环境变量 OPENAI_BASE_URL 必须以 http:// 或 https:// 开头，"
+            "例如 https://api.openai.com/v1 或 http://localhost:13000/v1"
+        )
 OPENAI_EMBEDDINGS_MODEL = os.getenv("OPENAI_EMBEDDINGS_MODEL") or None
 OPENAI_LLM_MODEL = os.getenv("OPENAI_LLM_MODEL") or None
 LLM_TEMPERATURE = _get_env_float("TEMPERATURE", None)

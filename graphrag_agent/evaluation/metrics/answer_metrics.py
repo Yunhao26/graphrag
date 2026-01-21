@@ -165,7 +165,77 @@ class F1Score(BaseMetric):
     def __init__(self, config):
         super().__init__(config)
         self.llm = config.get("llm", None)
+        # Default to auto-detect to keep backward compatibility (ZH/EN) while supporting FR.
+        self.language = (config.get("language") or "auto").lower()
     
+    @staticmethod
+    def _contains_chinese(text: str) -> bool:
+        return any("\u4e00" <= ch <= "\u9fff" for ch in (text or ""))
+
+    def _tokenize(self, text: str) -> List[str]:
+        """
+        Tokenize text for F1.
+        - FR: whitespace tokens after normalize_answer() (+ small stopword list)
+        - ZH: jieba cut (fallback to whitespace if jieba unavailable)
+        """
+        normalized = normalize_answer(text)
+
+        # Auto-detect Chinese if requested
+        lang = self.language
+        if lang == "auto":
+            lang = "zh" if self._contains_chinese(text) else "fr"
+
+        if lang == "zh":
+            try:
+                import jieba
+                tokens = list(jieba.cut(normalized))
+            except Exception:
+                tokens = normalized.split()
+            stopwords = {"的", "了", "和", "在", "是", "为", "以", "与", "或", "且"}
+            return [t for t in tokens if len(t) > 1 and t not in stopwords]
+
+        # Default: FR tokens
+        tokens = normalized.split()
+        stopwords_fr = {
+            "de",
+            "du",
+            "des",
+            "la",
+            "le",
+            "les",
+            "un",
+            "une",
+            "et",
+            "ou",
+            "en",
+            "a",
+            "à",
+            "au",
+            "aux",
+            "pour",
+            "par",
+            "dans",
+            "sur",
+            "avec",
+            "sans",
+            "est",
+            "sont",
+            "etre",
+            "être",
+            "ce",
+            "cet",
+            "cette",
+            "ces",
+            "que",
+            "qui",
+            "quoi",
+            "dont",
+            "mais",
+            "ne",
+            "pas",
+        }
+        return [t for t in tokens if len(t) > 1 and t not in stopwords_fr]
+
     def calculate_metric(self, data: AnswerEvaluationData) -> Tuple[Dict[str, float], List[float]]:
         """
         计算F1分数 - 使用规则匹配和LLM回退混合评分
@@ -200,15 +270,8 @@ class F1Score(BaseMetric):
             
             # 尝试使用传统F1计算
             try:
-                # 进行中文分词
-                import jieba
-                pred_tokens = list(jieba.cut(pred_text))
-                golden_tokens = list(jieba.cut(golden_text))
-                
-                # 过滤停用词和过短的词
-                stopwords = {'的', '了', '和', '在', '是', '为', '以', '与', '或', '且'}
-                pred_tokens = [token for token in pred_tokens if len(token) > 1 and token not in stopwords]
-                golden_tokens = [token for token in golden_tokens if len(token) > 1 and token not in stopwords]
+                pred_tokens = self._tokenize(pred_text)
+                golden_tokens = self._tokenize(golden_text)
                 
                 self.log(f"  标准答案分词数: {len(golden_tokens)}")
                 self.log(f"  系统答案分词数: {len(pred_tokens)}")

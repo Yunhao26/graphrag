@@ -5,9 +5,34 @@ from server_config.database import get_db_manager
 from utils.keywords import extract_smart_keywords
 
 
-# 获取数据库连接
-db_manager = get_db_manager()
-driver = db_manager.driver
+class _Neo4jDriverProxy:
+    """
+    运行时动态获取 Neo4j driver，避免 import 时把 None 缓存到模块变量里，
+    从而触发 `'NoneType' object has no attribute execute_query'`。
+    """
+
+    @staticmethod
+    def _get_driver():
+        manager = get_db_manager()
+        drv = manager.get_driver() if hasattr(manager, "get_driver") else getattr(manager, "driver", None)
+        if drv is None:
+            raise RuntimeError(
+                "Neo4j driver 未就绪（None）。请确认："
+                "1) Neo4j 已启动（docker compose up -d）"
+                "2) 未设置 GRAPHRAG_DISABLE_NEO4J=1"
+                "3) NEO4J_URI/NEO4J_USERNAME/NEO4J_PASSWORD 配置正确"
+            )
+        return drv
+
+    def execute_query(self, *args, **kwargs):
+        return self._get_driver().execute_query(*args, **kwargs)
+
+    def session(self, *args, **kwargs):
+        return self._get_driver().session(*args, **kwargs)
+
+
+# 对外提供与 neo4j.Driver 类似的接口
+driver = _Neo4jDriverProxy()
 
 
 def extract_kg_from_message(message: str, query: str = None, reference: Dict = None) -> Dict:

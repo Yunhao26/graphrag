@@ -1,4 +1,7 @@
 .vscode/
+.cursor/
+.venv/
+.venv311/
 data/
 __pycache__/
 .ipynb_checkpoints/
@@ -14,3 +17,10 @@ file_registry.json
 documents/
 hotpot_dev_distractor_v1.json
 outputs/
+
+# Keep documents for reproducibility (do NOT ignore)
+!files/
+!files/**/*
+
+# Streamlit: keep config, ignore secrets
+.streamlit/secrets.toml

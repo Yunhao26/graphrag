@@ -1,0 +1,10 @@
+[server]
+# Windows 下 Streamlit 的文件监视器有时会在检查 torch 模块路径时触发异常堆栈刷屏：
+# "Examining the path of torch.classes raised ..."
+# 这通常不影响功能，但会严重干扰日志与交互体验。
+#
+# 关闭文件监视器可消除该噪音（代价是修改代码后需要手动刷新/重启 Streamlit）。
+fileWatcherType = "none"
+
+[browser]
+gatherUsageStats = false

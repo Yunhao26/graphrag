@@ -1,7 +1,9 @@
 aiohttp==3.8.5
 chardet==3.0.4 
 fastapi==0.115.11
-faiss-cpu==1.11.0
+# faiss-cpu n'a pas toujours de wheels fiables sous Windows ; on rend donc l'installation optionnelle.
+# Le code bascule automatiquement sur une implémentation NumPy si FAISS n'est pas disponible.
+faiss-cpu==1.11.0; platform_system != "Windows"
 google-auth==2.38.0
 graphdatascience==1.12
 hanlp==2.1.1
@@ -22,6 +24,7 @@ pandas==2.2.3
 psutil==5.9.7
 pydantic==2.10.6
 PyPDF2>=3.0.0
+pycryptodome==3.23.0
 python-docx>=0.8.11
 python-dotenv==1.0.1
 pyyaml>=6.0

@@ -41,7 +41,9 @@ class GraphAgent(BaseAgent):
         """设置工具"""
         return [
             self.local_tool.get_tool(),
-            self.global_tool.search,
+            # NOTE: must register as a Tool so that tool name matches "global_retriever"
+            # (used by _grade_documents) and to avoid tool-binding issues.
+            self.global_tool.get_tool(),
         ]
     
     def _add_retrieval_edges(self, workflow):
@@ -176,7 +178,9 @@ class GraphAgent(BaseAgent):
 
         # 首先尝试全局缓存
         global_result = self.global_cache_manager.get(question)
-        if global_result:
+        # CacheManager 可能返回任意类型（尤其开启向量相似匹配时）。
+        # 生成节点只接受 str；否则可能触发 AIMessage 的 pydantic 校验错误。
+        if isinstance(global_result, str) and global_result:
             self._log_execution("generate", 
                             {"question": question, "docs_length": len(docs)}, 
                             "全局缓存命中")
@@ -185,7 +189,7 @@ class GraphAgent(BaseAgent):
         # 然后检查会话缓存
         thread_id = state.get("configurable", {}).get("thread_id", "default")
         cached_result = self.cache_manager.get(question, thread_id=thread_id)
-        if cached_result:
+        if isinstance(cached_result, str) and cached_result:
             self._log_execution("generate", 
                             {"question": question, "docs_length": len(docs)}, 
                             "会话缓存命中")
@@ -226,7 +230,7 @@ class GraphAgent(BaseAgent):
 
         # 检查缓存
         cached_result = self.cache_manager.get(f"reduce:{question}")
-        if cached_result:
+        if isinstance(cached_result, str) and cached_result:
             self._log_execution("reduce", 
                                {"question": question, "docs_length": len(docs)}, 
                                cached_result)

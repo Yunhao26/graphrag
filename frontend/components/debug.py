@@ -8,258 +8,271 @@ from components.knowledge_graph.management import display_kg_management_tab
 from components.styles import KG_MANAGEMENT_CSS
 
 def display_source_content_tab(tabs):
-    """显示源内容标签页内容"""
+    """Afficher l'onglet du contenu source."""
     with tabs[2]:
         if st.session_state.source_content:
             st.markdown('<div class="source-content-container">', unsafe_allow_html=True)
             display_source_content(st.session_state.source_content)
             st.markdown('</div>', unsafe_allow_html=True)
         else:
-            # 对deep_research_agent显示不同的消息
+            # Message spécifique pour deep_research_agent
             if st.session_state.agent_type == "deep_research_agent":
-                st.info("Deep Research Agent 不提供源内容查看功能。请查看执行轨迹标签页了解详细推理过程。")
+                st.info(
+                    "Deep Research Agent ne fournit pas l'affichage des sources. "
+                    "Consultez l'onglet « Trace d'exécution » pour le raisonnement détaillé."
+                )
             else:
-                st.info("点击AI回答中的'查看源内容'按钮查看源文本")
+                st.info("Cliquez sur le bouton « Voir la source » dans une réponse pour afficher le texte source.")
 
 def display_execution_trace_tab(tabs):
-    """显示执行轨迹标签页内容"""
+    """Afficher l'onglet de trace d'exécution."""
     with tabs[0]:
-        # 显示DeepResearchAgent的执行轨迹
+        # Afficher la trace d'exécution pour DeepResearchAgent
         if st.session_state.agent_type == "deep_research_agent":
-            # 创建一个标题，使用黑色
+            # Titre
             st.markdown("""
             <div style="padding:10px 0px; margin:15px 0; border-bottom:1px solid #eee;">
-                <h2 style="margin:0; color:#333333;">深度研究执行过程</h2>
+                <h2 style="margin:0; color:#333333;">Exécution — recherche approfondie</h2>
             </div>
             """, unsafe_allow_html=True)
 
-            # 增加显示当前使用的工具类型
-            tool_type = "增强版(DeeperResearch)" if st.session_state.get("use_deeper_tool", True) else "标准版(DeepResearch)"
+            # Indiquer l'outil courant
+            tool_type = (
+                "Avancé (DeeperResearch)"
+                if st.session_state.get("use_deeper_tool", True)
+                else "Standard (DeepResearch)"
+            )
             st.markdown(f"""
             <div style="background-color:#f0f7ff; padding:8px 15px; border-radius:5px; margin-bottom:15px; border-left:4px solid #4285F4;">
-                <span style="font-weight:500;">当前工具：</span>{tool_type}
+                <span style="font-weight:500;">Outil courant :</span>{tool_type}
             </div>
             """, unsafe_allow_html=True)
             
-            # 如果是增强版，显示增强功能区域
+            # Si l'outil avancé est activé, afficher les détails
             if st.session_state.get("use_deeper_tool", True):
-                with st.expander("增强功能详情", expanded=False):
+                with st.expander("Détails des fonctionnalités avancées", expanded=False):
                     st.markdown("""
-                    #### 社区感知增强
-                    智能识别相关知识社区，自动提取有价值的背景知识和关联信息。
-                    
-                    #### 知识图谱增强
-                    实时构建查询相关的知识图谱，提供结构化推理和关系发现。
-                    
-                    #### 证据链追踪
-                    记录完整的推理路径和证据来源，提供可解释的结论过程。
+                    #### Enrichissement par communautés
+                    Identification des communautés pertinentes et extraction automatique d'informations de contexte utiles.
+
+                    #### Enrichissement du graphe
+                    Construction à la volée d'un sous-graphe lié à la requête pour faciliter le raisonnement structurel.
+
+                    #### Traçabilité des preuves
+                    Enregistrement du chemin de raisonnement et des sources de preuve pour des conclusions explicables.
                     """)
 
-            # 先尝试获取执行日志
+            # Tenter d'abord de récupérer les logs d'exécution
             execution_logs = []
             
-            # 首先检查session_state.execution_logs
+            # 1) session_state.execution_logs
             if hasattr(st.session_state, 'execution_logs') and st.session_state.execution_logs:
                 execution_logs = st.session_state.execution_logs
             
-            # 如果没有，尝试从execution_log中获取
+            # 2) fallback : session_state.execution_log
             elif hasattr(st.session_state, 'execution_log') and st.session_state.execution_log:
                 for entry in st.session_state.execution_log:
                     if entry.get("node") == "deep_research" and entry.get("output"):
                         output = entry.get("output")
                         if isinstance(output, str):
-                            # 分割为行
+                            # Split par lignes
                             execution_logs = output.strip().split('\n')
             
-            # 如果深度研究消息中有raw_thinking，也可以从中提取执行日志
+            # 3) fallback : raw_thinking dans les messages
             if not execution_logs and len(st.session_state.messages) > 0:
-                for msg in reversed(st.session_state.messages):  # 从最新的消息开始检查
+                for msg in reversed(st.session_state.messages):  # depuis le plus récent
                     if msg.get("role") == "assistant" and "raw_thinking" in msg:
                         thinking_text = msg["raw_thinking"]
-                        # 提取日志行
-                        if "[深度研究]" in thinking_text or "[KB检索]" in thinking_text:
+                        # Extraire des lignes
+                        if "[Recherche approfondie]" in thinking_text or "[Recherche KB]" in thinking_text:
                             execution_logs = thinking_text.strip().split('\n')
                             break
             
-            # 确保我们至少检查了会话状态中可能的响应
+            # 4) fallback : raw_thinking en session_state
             if not execution_logs and 'raw_thinking' in st.session_state:
                 thinking_text = st.session_state.raw_thinking
-                if thinking_text and ("[深度研究]" in thinking_text or "[KB检索]" in thinking_text):
+                if thinking_text and ("[Recherche approfondie]" in thinking_text or "[Recherche KB]" in thinking_text):
                     execution_logs = thinking_text.strip().split('\n')
             
-            # 如果是增强版，提取社区和图谱信息 (如果有)
+            # Si l'outil avancé est activé : afficher aussi communauté/graphe si disponible
             if st.session_state.get("use_deeper_tool", True) and "reasoning_chain" in st.session_state:
                 reasoning_chain = st.session_state.reasoning_chain
                 
-                # 显示社区分析和知识图谱统计
+                # Statistiques communauté + graphe
                 if reasoning_chain:
                     col1, col2 = st.columns(2)
                     
                     with col1:
-                        st.markdown("#### 社区分析")
+                        st.markdown("#### Analyse de communautés")
                         steps = reasoning_chain.get("steps", [])
                         community_step = next((s for s in steps if "knowledge_community_analysis" in s.get("search_query", "")), None)
                         
                         if community_step:
-                            st.success(f"✓ 识别到相关社区")
+                            st.success("✓ Communautés pertinentes identifiées")
                             evidence = community_step.get("evidence", [])
                             
                             for ev in evidence:
                                 if ev.get("source_type") == "community_knowledge":
-                                    with st.expander(f"社区知识 {ev.get('evidence_id', '')}"):
+                                    with st.expander(f"Connaissance communauté {ev.get('evidence_id', '')}"):
                                         st.write(ev.get("content", ""))
                         else:
-                            st.info("未执行社区分析")
+                            st.info("Aucune analyse de communautés exécutée")
                     
                     with col2:
-                        st.markdown("#### 知识图谱")
-                        # 检查是否有知识图谱数据
+                        st.markdown("#### Graphe de connaissances")
+                        # Données de graphe
                         if "knowledge_graph" in st.session_state:
                             kg = st.session_state.knowledge_graph
-                            st.metric("实体数量", kg.get("entity_count", 0))
-                            st.metric("关系数量", kg.get("relation_count", 0))
+                            st.metric("Nombre d'entités", kg.get("entity_count", 0))
+                            st.metric("Nombre de relations", kg.get("relation_count", 0))
                             
-                            # 显示核心实体
+                            # Entités centrales
                             central_entities = kg.get("central_entities", [])
                             if central_entities:
-                                st.write("**核心实体:**")
+                                st.write("**Entités centrales :**")
                                 for entity in central_entities[:5]:
                                     entity_id = entity.get("id", "")
-                                    entity_type = entity.get("type", "未知")
+                                    entity_type = entity.get("type", "Inconnu")
                                     st.markdown(f"- **{entity_id}** ({entity_type})")
                         else:
-                            st.info("暂无知识图谱数据")
+                            st.info("Aucune donnée de graphe disponible")
             
-            # 如果仍然没有找到，显示提示信息
+            # Si aucun log n'est trouvé : afficher une aide
             if not execution_logs:
-                st.info("正在等待执行日志。请发送新的查询生成执行轨迹，如果看到此消息但已发送查询，请再试一次。")
+                st.info(
+                    "En attente des logs d'exécution. Envoyez une nouvelle requête pour générer une trace. "
+                    "Si vous avez déjà envoyé une requête, réessayez."
+                )
             else:
-                # 直接使用日志行列表进行格式化显示
+                # Affichage formaté
                 display_formatted_logs(execution_logs)
         else:
-            # 其他执行轨迹显示逻辑
+            # Trace d'exécution standard
             if st.session_state.execution_log:
                 for entry in st.session_state.execution_log:
-                    with st.expander(f"节点: {entry['node']}", expanded=False):
-                        st.markdown("**输入:**")
+                    with st.expander(f"Nœud : {entry['node']}", expanded=False):
+                        st.markdown("**Entrée :**")
                         st.code(json.dumps(entry["input"], ensure_ascii=False, indent=2), language="json")
-                        st.markdown("**输出:**")
+                        st.markdown("**Sortie :**")
                         st.code(json.dumps(entry["output"], ensure_ascii=False, indent=2), language="json")
             else:
-                st.info("发送查询后将在此显示执行轨迹。")
+                st.info("La trace d'exécution apparaîtra ici après l'envoi d'une requête.")
 
 def display_formatted_logs(log_lines):
-    """格式化显示日志行"""
+    """Afficher les lignes de logs avec une mise en forme."""
     if not log_lines:
-        st.warning("没有执行日志")
+        st.warning("Aucun log d'exécution")
         return
         
-    # 检查是否包含[深度研究]标记
-    has_deep_research_markers = any("[深度研究]" in line for line in log_lines)
-    has_kb_search_markers = any("[KB检索]" in line for line in log_lines)
+    # Détecter des marqueurs de recherche approfondie / recherche KB
+    has_deep_research_markers = any("[Recherche approfondie]" in line for line in log_lines)
+    has_kb_search_markers = any("[Recherche KB]" in line for line in log_lines)
     
     if has_deep_research_markers or has_kb_search_markers:
-        # 直接强化显示深度研究日志
+        # Affichage renforcé des logs de recherche approfondie
         current_round = None
         in_search_results = False
         
-        # 可折叠的轮次容器
+        # Conteneur d'itérations pliable
         current_iteration = None
         current_iteration_content = []
         iterations = []
         current_round = None
 
         for line in log_lines:
-            # 检测新的迭代轮次
-            if "[深度研究] 开始第" in line and "轮迭代" in line:
-                # 如果已有内容，保存前一轮
+            # Détecter le début d'une nouvelle itération
+            if "[Recherche approfondie] Début itération" in line:
+                # Sauvegarder l'itération précédente
                 if current_iteration_content:
                     iterations.append({
                         "round": current_round,
                         "content": current_iteration_content
                     })
                 
-                # 提取轮次数字
-                round_match = re.search(r'开始第(\d+)轮迭代', line)
+                # Extraire le numéro d'itération
+                round_match = re.search(r"Début itération\s*(\d+)", line)
                 if round_match:
                     current_round = int(round_match.group(1))
                     current_iteration_content = [line]
-            # 即使当前轮为空，也将这一行添加到当前内容中
+            # Ajouter les lignes au contenu courant
             elif current_round is not None:
                 if current_iteration_content is not None:
                     current_iteration_content.append(line)
             
-            # 检测查询执行      
-            elif "[深度研究] 执行查询:" in line:
+            # Requête exécutée
+            elif "[Recherche approfondie] Requête:" in line:
                 if current_iteration_content is not None:
                     current_iteration_content.append(line)
             
-            # 检测KB检索开始
-            elif "[KB检索] 开始搜索:" in line:
+            # Début recherche KB
+            elif "[Recherche KB] Début recherche:" in line:
                 in_search_results = True
                 if current_iteration_content is not None:
                     current_iteration_content.append(line)
             
-            # 检测KB检索结果
-            elif "[KB检索]" in line:
+            # Résultats KB
+            elif "[Recherche KB]" in line:
                 if current_iteration_content is not None:
                     current_iteration_content.append(line)
             
-            # 检测发现有用信息
-            elif "[深度研究] 发现有用信息:" in line:
+            # Information utile
+            elif "[Recherche approfondie] Information utile:" in line:
                 if current_iteration_content is not None:
                     current_iteration_content.append(line)
             
-            # 检测结束迭代
-            elif "[深度研究] 没有生成新查询且已有信息，结束迭代" in line:
+            # Fin itération
+            elif "[Recherche approfondie] Fin itération (pas de nouvelle requête)" in line:
                 if current_iteration_content is not None:
                     current_iteration_content.append(line)
             
-            # 其他行
+            # Autres lignes
             elif current_iteration_content is not None:
                 current_iteration_content.append(line)
         
-        # 添加最后一轮
+        # Ajouter la dernière itération
         if current_iteration_content:
             iterations.append({
                 "round": current_round,
                 "content": current_iteration_content
             })
         
-        # 如果识别到了迭代轮次
+        # Si des itérations ont été identifiées
         if iterations:
-            # 创建一个选择器来选择查看哪一轮迭代
-            st.markdown("#### 选择迭代轮次")
+            # Sélecteur d'itération
+            st.markdown("#### Choisir une itération")
             
-            # 过滤掉None轮次，并默认选择第1轮
+            # Filtrer les itérations sans numéro
             valid_iterations = [it for it in iterations if it["round"] is not None]
             if not valid_iterations:
-                st.warning("未找到有效的迭代轮次")
+                st.warning("Aucune itération valide trouvée")
                 return
                 
-            # 创建选择项，确保round是整数
-            iteration_options = {f"第 {it['round']} 轮迭代": it for it in valid_iterations}
+            # Créer les options
+            iteration_options = {f"Itération {it['round']}": it for it in valid_iterations}
             
-            # 如果包含第1轮，默认选中它
-            default_key = next((k for k in iteration_options.keys() if "1 轮" in k), list(iteration_options.keys())[0])
+            # Par défaut : itération 1 si disponible
+            default_key = next(
+                (k for k in iteration_options.keys() if "1" in k),
+                list(iteration_options.keys())[0],
+            )
             
             selected_round_key = st.selectbox(
-                "选择迭代轮次", 
+                "Itération", 
                 list(iteration_options.keys()),
                 index=list(iteration_options.keys()).index(default_key)
             )
             
-            # 获取选中的迭代
+            # Itération sélectionnée
             iteration = iteration_options[selected_round_key]
             
-            # 显示所选迭代的内容
+            # Afficher le contenu de l'itération
             st.markdown("""
             <div style="padding:10px 0; margin:10px 0; border-bottom:1px solid #eee;">
-                <h4 style="margin:0;">迭代详情</h4>
+                <h4 style="margin:0;">Détails de l'itération</h4>
             </div>
             """, unsafe_allow_html=True)
             
-            # 分类处理不同类型的日志行
+            # Classer les lignes
             queries = []
             kb_searches = []
             kb_results = []
@@ -267,23 +280,23 @@ def display_formatted_logs(log_lines):
             other_lines = []
             
             for line in iteration.get("content", []):
-                if "[深度研究] 执行查询:" in line:
-                    query = re.sub(r'\[深度研究\] 执行查询:', '', line).strip()
+                if "[Recherche approfondie] Requête:" in line:
+                    query = re.sub(r"\[Recherche approfondie\] Requête:", "", line).strip()
                     queries.append(query)
-                elif "[KB检索] 开始搜索:" in line:
-                    search = re.sub(r'\[KB检索\] 开始搜索:', '', line).strip()
+                elif "[Recherche KB] Début recherche:" in line:
+                    search = re.sub(r"\[Recherche KB\] Début recherche:", "", line).strip()
                     kb_searches.append(search)
-                elif "[KB检索] 结果:" in line:
+                elif "[Recherche KB] Résultat:" in line:
                     result = line
                     kb_results.append(result)
-                elif "[深度研究] 发现有用信息:" in line:
-                    useful_info = re.sub(r'\[深度研究\] 发现有用信息:', '', line).strip()
+                elif "[Recherche approfondie] Information utile:" in line:
+                    useful_info = re.sub(r"\[Recherche approfondie\] Information utile:", "", line).strip()
                 else:
                     other_lines.append(line)
             
-            # 显示查询
+            # Afficher les requêtes
             if queries:
-                st.markdown("##### 执行的查询")
+                st.markdown("##### Requêtes exécutées")
                 for query in queries:
                     st.markdown(f"""
                     <div style="background-color:#f5f5f5; padding:8px; border-left:4px solid #4CAF50; margin:8px 0; border-radius:3px;">
@@ -291,23 +304,23 @@ def display_formatted_logs(log_lines):
                     </div>
                     """, unsafe_allow_html=True)
             
-            # 显示有用信息
+            # Afficher l'information utile
             if useful_info:
-                st.markdown("##### 发现的有用信息")
+                st.markdown("##### Informations utiles détectées")
                 st.markdown(f"""
                 <div style="background-color:#E8F5E9; padding:10px; border-left:4px solid #4CAF50; margin:10px 0; border-radius:4px;">
                     {useful_info}
                 </div>
                 """, unsafe_allow_html=True)
             
-            # 显示知识库检索
+            # Afficher la recherche KB
             if kb_searches or kb_results:
-                st.markdown("##### 知识库检索")
+                st.markdown("##### Recherche dans la base de connaissances")
                 col1, col2 = st.columns(2)
                 
                 with col1:
                     if kb_searches:
-                        st.markdown("**搜索内容**")
+                        st.markdown("**Requêtes**")
                         for search in kb_searches:
                             st.markdown(f"""
                             <div style="background-color:#FFF8E1; padding:8px; border-left:4px solid #FFA000; margin:8px 0; border-radius:3px;">
@@ -317,52 +330,56 @@ def display_formatted_logs(log_lines):
                 
                 with col2:
                     if kb_results:
-                        st.markdown("**检索结果**")
+                        st.markdown("**Résultats**")
                         st.code("\n".join(kb_results), language="text")
             
-            # 显示其他日志行（使用美化后的展示区域）
+            # Afficher les autres logs
             if other_lines:
-                with st.expander("详细日志", expanded=False):
-                    # 创建一个美化的容器
+                with st.expander("Logs détaillés", expanded=False):
+                    # Conteneur
                     st.markdown("""
                     <div style="background-color:#f8f9fa; padding:10px; border-radius:5px; margin:10px 0; font-family:monospace;">
                     """, unsafe_allow_html=True)
                     
-                    # 显示每一行，使用不同的颜色
+                    # Affichage ligne par ligne
                     for line in other_lines:
-                        if "[KB检索]" in line:
+                        if "[Recherche KB]" in line:
                             st.markdown(f'<div style="padding:2px 0; color:#f57c00;">{line}</div>', unsafe_allow_html=True)
-                        elif "[深度研究]" in line:
+                        elif "[Recherche approfondie]" in line:
                             st.markdown(f'<div style="padding:2px 0; color:#1976d2;">{line}</div>', unsafe_allow_html=True)
-                        elif "[双路径搜索]" in line:
+                        elif "[Recherche double-chemin]" in line:
                             st.markdown(f'<div style="padding:2px 0; color:#7b1fa2;">{line}</div>', unsafe_allow_html=True)
                         else:
                             st.markdown(f'<div style="padding:2px 0; color:#666;">{line}</div>', unsafe_allow_html=True)
                     
                     st.markdown("</div>", unsafe_allow_html=True)
         else:
-            # 没有识别到迭代轮次，直接按类型显示
-            deep_research_logs = [line for line in log_lines if "[深度研究]" in line]
-            kb_search_logs = [line for line in log_lines if "[KB检索]" in line]
-            other_logs = [line for line in log_lines if "[深度研究]" not in line and "[KB检索]" not in line]
+            # Aucune itération détectée : affichage par type
+            deep_research_logs = [line for line in log_lines if "[Recherche approfondie]" in line]
+            kb_search_logs = [line for line in log_lines if "[Recherche KB]" in line]
+            other_logs = [
+                line
+                for line in log_lines
+                if "[Recherche approfondie]" not in line and "[Recherche KB]" not in line
+            ]
             
-            # 使用标签页代替嵌套的expander
-            log_tabs = st.tabs(["深度研究日志", "知识库检索日志", "其他日志"])
+            # Utiliser des onglets
+            log_tabs = st.tabs(["Recherche approfondie", "Recherche KB", "Autres logs"])
             
             with log_tabs[0]:
                 for line in deep_research_logs:
-                    if "发现有用信息" in line:
-                        useful_info = re.sub(r'\[深度研究\] 发现有用信息:', '', line).strip()
+                    if "Information utile" in line:
+                        useful_info = re.sub(r"\[Recherche approfondie\] Information utile:", "", line).strip()
                         st.markdown(f"""
                         <div style="background-color:#E8F5E9; padding:10px; border-left:4px solid #4CAF50; margin:10px 0; border-radius:4px;">
-                            <span style="color:#4CAF50; font-weight:bold;">发现有用信息:</span><br>{useful_info}
+                            <span style="color:#4CAF50; font-weight:bold;">Information utile :</span><br>{useful_info}
                         </div>
                         """, unsafe_allow_html=True)
-                    elif "执行查询" in line:
-                        query = re.sub(r'\[深度研究\] 执行查询:', '', line).strip()
+                    elif "Requête" in line:
+                        query = re.sub(r"\[Recherche approfondie\] Requête:", "", line).strip()
                         st.markdown(f"""
                         <div style="background-color:#f5f5f5; padding:8px; border-left:4px solid #4CAF50; margin:8px 0; border-radius:3px;">
-                            <span style="color:#4CAF50; font-weight:bold;">执行查询:</span> {query}
+                            <span style="color:#4CAF50; font-weight:bold;">Requête :</span> {query}
                         </div>
                         """, unsafe_allow_html=True)
                     else:
@@ -370,114 +387,141 @@ def display_formatted_logs(log_lines):
             
             with log_tabs[1]:
                 for line in kb_search_logs:
-                    if "开始搜索" in line:
-                        search = re.sub(r'\[KB检索\] 开始搜索:', '', line).strip()
+                    if "Début recherche" in line:
+                        search = re.sub(r"\[Recherche KB\] Début recherche:", "", line).strip()
                         st.markdown(f"""
                         <div style="background-color:#FFF8E1; padding:8px; border-left:4px solid #FFA000; margin:8px 0; border-radius:3px;">
-                            <span style="color:#FFA000; font-weight:bold;">开始搜索:</span> {search}
+                            <span style="color:#FFA000; font-weight:bold;">Début recherche :</span> {search}
                         </div>
                         """, unsafe_allow_html=True)
-                    elif "结果" in line:
+                    elif "Résultat" in line:
                         st.markdown(f"<span style='color:#f57c00; font-weight:bold;'>{line}</span>", unsafe_allow_html=True)
                     else:
                         st.markdown(f"<span style='color:#f57c00;'>{line}</span>", unsafe_allow_html=True)
             
             with log_tabs[2]:
                 if other_logs:
-                    # 美化显示其他日志
+                    # Conteneur
                     st.markdown("""
                     <div style="background-color:#f8f9fa; padding:10px; border-radius:5px; font-family:monospace;">
                     """, unsafe_allow_html=True)
                     
                     for line in other_logs:
-                        if "[双路径搜索]" in line:
+                        if "[Recherche double-chemin]" in line:
                             st.markdown(f'<div style="padding:2px 0; color:#7b1fa2;">{line}</div>', unsafe_allow_html=True)
                         else:
                             st.markdown(f'<div style="padding:2px 0; color:#666;">{line}</div>', unsafe_allow_html=True)
                     
                     st.markdown("</div>", unsafe_allow_html=True)
                 else:
-                    st.info("没有其他日志")
+                    st.info("Aucun autre log")
     else:
-        # 无特殊标记，使用简单格式显示
+        # Sans marqueur : affichage simple
         st.code("\n".join(log_lines), language="text")
 
 def add_performance_tab(tabs):
-    """添加性能监控标签页"""
-    with tabs[4]:  # 第五个标签页
-        st.markdown('<div class="debug-header">性能统计</div>', unsafe_allow_html=True)
+    """Ajouter l'onglet de monitoring des performances."""
+    with tabs[4]:  # 5e onglet
+        st.markdown('<div class="debug-header">Statistiques de performance</div>', unsafe_allow_html=True)
         display_performance_stats()
         
-        # 添加清除性能数据的按钮
-        if st.button("清除性能数据"):
+        # Bouton de nettoyage
+        if st.button("Effacer les données de performance"):
             clear_performance_data()
             st.rerun()
 
 def display_debug_panel():
-    """显示调试面板"""
-    st.subheader("🔍 调试信息")
+    """Afficher le panneau de debug."""
+    st.subheader("🔍 Informations de debug")
     
-    # 创建标签页用于不同类型的调试信息
-    tabs = st.tabs(["执行轨迹", "知识图谱", "源内容", "知识图谱管理", "性能监控"])
+    # Onglets de debug
+    tabs = st.tabs([
+        "Trace d'exécution",
+        "Graphe de connaissances",
+        "Contenu source",
+        "Gestion du graphe",
+        "Performance",
+    ])
     
-    # 执行轨迹标签
+    # Trace d'exécution
     display_execution_trace_tab(tabs)
     
-    # 知识图谱标签
+    # Graphe
     display_knowledge_graph_tab(tabs)
     
-    # 源内容标签
+    # Sources
     display_source_content_tab(tabs)
     
-    # 知识图谱管理标签 - 延迟加载，不自动触发API请求
-    if st.session_state.current_tab == "知识图谱管理":
+    # Gestion du graphe - chargement à la demande
+    if st.session_state.current_tab == "Gestion du graphe":
         display_kg_management_tab(tabs)
     else:
         with tabs[3]:
-            if st.button("加载知识图谱管理面板", key="load_kg_management"):
-                st.session_state.current_tab = "知识图谱管理"
+            if st.button("Charger le panneau de gestion du graphe", key="load_kg_management"):
+                st.session_state.current_tab = "Gestion du graphe"
                 st.rerun()
             else:
-                st.info("点击上方按钮加载知识图谱管理面板")
+                st.info("Cliquez sur le bouton ci-dessus pour charger le panneau de gestion du graphe.")
     
-    # 性能监控标签
+    # Performance
     add_performance_tab(tabs)
     
-    # 通过JS脚本直接控制标签切换
-    tab_index = 0  # 默认显示执行轨迹标签
+    # Contrôler le changement d'onglet via JS
+    #
+    # NOTE:
+    # L'ancien script écoutait `DOMContentLoaded`, or Streamlit rerun n'émet pas
+    # cet événement → les boutons ("Charger la source", "Extraire le graphe")
+    # semblent "ne rien faire" car l'onglet ne bascule pas.
+    #
+    # Ici on exécute une logique idempotente à chaque rerun :
+    # - on cible le groupe d'onglets de debug (celui qui contient "Trace d'exécution")
+    # - on clique l'onglet dont le texte == `st.session_state.current_tab`
+    desired_tab = st.session_state.current_tab or "Trace d'exécution"
+    desired_tab_js = json.dumps(desired_tab, ensure_ascii=False)
+    anchor_tab_js = json.dumps("Trace d'exécution", ensure_ascii=False)
     
-    if st.session_state.current_tab == "执行轨迹":
-        tab_index = 0
-    elif st.session_state.current_tab == "知识图谱":
-        tab_index = 1
-    elif st.session_state.current_tab == "源内容":
-        tab_index = 2
-    elif st.session_state.current_tab == "知识图谱管理":
-        tab_index = 3
-    elif st.session_state.current_tab == "性能监控":
-        tab_index = 4
-    
-    # 知识图谱管理CSS样式
+    # CSS : gestion du graphe
     kg_management_css = KG_MANAGEMENT_CSS
     st.markdown(kg_management_css, unsafe_allow_html=True)
 
-    # 使用自定义JS自动切换到指定标签页
+    # Injecter du JS pour basculer automatiquement sur l'onglet ciblé
     tab_js = f"""
     <script>
-        // 等待DOM加载完成
-        document.addEventListener('DOMContentLoaded', function() {{
-            setTimeout(function() {{
-                // 查找所有标签按钮
-                const tabs = document.querySelectorAll('[data-baseweb="tab"]');
-                if (tabs.length > {tab_index}) {{
-                    // 模拟点击目标标签
-                    tabs[{tab_index}].click();
-                }}
-            }}, 100);
-        }});
+      (function() {{
+        const desired = {desired_tab_js};
+        const anchor = {anchor_tab_js}; // permet d'identifier le bon groupe d'onglets (debug)
+
+        function normalize(s) {{
+          return (s || '').replace(/\\s+/g, ' ').trim();
+        }}
+
+        function trySelect() {{
+          const groups = Array.from(document.querySelectorAll('[data-testid=\"stTabs\"]'));
+          for (const g of groups) {{
+            const tabs = Array.from(g.querySelectorAll('[data-baseweb=\"tab\"]'));
+            const texts = tabs.map(t => normalize(t.textContent));
+            if (!texts.includes(anchor)) continue; // pas le groupe "debug"
+
+            const idx = texts.indexOf(normalize(desired));
+            if (idx >= 0 && tabs[idx]) {{
+              tabs[idx].click();
+            }}
+            return true;
+          }}
+          return false;
+        }}
+
+        // Retenter quelques fois: Streamlit peut rendre les tabs après ce script
+        let attempts = 0;
+        (function tick() {{
+          attempts += 1;
+          if (trySelect()) return;
+          if (attempts < 25) setTimeout(tick, 120);
+        }})();
+      }})();
     </script>
     """
     
-    # 只有当需要切换标签时才注入JS
+    # Injecter le JS uniquement si nécessaire
     if "current_tab" in st.session_state:
         st.markdown(tab_js, unsafe_allow_html=True)

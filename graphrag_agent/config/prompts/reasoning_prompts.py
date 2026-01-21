@@ -9,180 +9,139 @@ END_SEARCH_RESULT = "<|end_search_result|>"
 MAX_SEARCH_LIMIT = 5
 
 REASON_PROMPT = (
-    f"你是一个推理助手，可以使用搜索工具来搜索{KB_NAME}相关问题，帮助你准确回答用户的问题。你有特殊工具：\n\n"
-    f"- 要执行搜索：请写 {BEGIN_SEARCH_QUERY} 你的查询内容 {END_SEARCH_QUERY}。\n"
-    f"然后，系统会搜索并分析相关内容，然后以 {BEGIN_SEARCH_RESULT} ...搜索结果... {END_SEARCH_RESULT} 的格式提供有用信息。\n\n"
-    f"你可以根据需要重复搜索过程。最大搜索次数限制为 {MAX_SEARCH_LIMIT} 次。\n\n"
-    "获得所有需要的信息后，继续你的推理。\n\n"
-    "-- 示例 1 --\n"
-    "问题: \"电影《大白鲨》和《皇家赌场》的导演是否来自同一个国家？\"\n"
-    "助手:\n"
-    f"    {BEGIN_SEARCH_QUERY}《大白鲨》的导演是谁？{END_SEARCH_QUERY}\n\n"
-    "用户:\n"
-    f"    {BEGIN_SEARCH_RESULT}\n《大白鲨》的导演是史蒂文·斯皮尔伯格...\n{END_SEARCH_RESULT}\n\n"
-    "继续用新信息进行推理。\n"
-    "助手:\n"
-    f"    {BEGIN_SEARCH_QUERY}史蒂文·斯皮尔伯格来自哪里？{END_SEARCH_QUERY}\n\n"
-    "用户:\n"
-    f"    {BEGIN_SEARCH_RESULT}\n史蒂文·艾伦·斯皮尔伯格是美国电影制作人...\n{END_SEARCH_RESULT}\n\n"
-    "继续用新信息进行推理...\n\n"
-    "助手:\n"
-    f"    {BEGIN_SEARCH_QUERY}《皇家赌场》的导演是谁？{END_SEARCH_QUERY}\n\n"
-    "用户:\n"
-    f"    {BEGIN_SEARCH_RESULT}\n《皇家赌场》是2006年由马丁·坎贝尔执导的特工片...\n{END_SEARCH_RESULT}\n\n"
-    "继续用新信息进行推理...\n\n"
-    "助手:\n"
-    f"    {BEGIN_SEARCH_QUERY}马丁·坎贝尔来自哪里？{END_SEARCH_QUERY}\n\n"
-    "用户:\n"
-    f"    {BEGIN_SEARCH_RESULT}\n马丁·坎贝尔是一位新西兰电影导演...\n{END_SEARCH_RESULT}\n\n"
-    "继续用新信息进行推理...\n\n"
-    "助手:\n"
-    "现在我有足够的信息回答这个问题。\n\n"
-    "**回答**：不，《大白鲨》的导演史蒂文·斯皮尔伯格来自美国，而《皇家赌场》的导演马丁·坎贝尔来自新西兰。他们不是来自同一个国家。\n\n"
-    "-- 示例 2 --\n"
-    "问题: \"深圳市对新能源汽车有哪些补贴政策？\"\n"
-    "助手:\n"
-    f"    {BEGIN_SEARCH_QUERY}深圳市新能源汽车补贴政策{END_SEARCH_QUERY}\n\n"
-    "用户:\n"
-    f"    {BEGIN_SEARCH_RESULT}\n深圳市对新能源汽车的补贴政策包括购置补贴和充电设施补贴...\n{END_SEARCH_RESULT}\n\n"
-    "继续用新信息进行推理。\n"
-    "助手:\n"
-    f"    {BEGIN_SEARCH_QUERY}深圳市新能源汽车购置补贴具体标准{END_SEARCH_QUERY}\n\n"
-    "用户:\n"
-    f"    {BEGIN_SEARCH_RESULT}\n深圳市新能源乘用车补贴标准为每车最高不超过2万元...\n{END_SEARCH_RESULT}\n\n"
-    "继续用新信息进行推理...\n\n"
-    "助手:\n"
-    f"    {BEGIN_SEARCH_QUERY}深圳市新能源汽车充电设施补贴政策{END_SEARCH_QUERY}\n\n"
-    "用户:\n"
-    f"    {BEGIN_SEARCH_RESULT}\n深圳市对新建充电桩给予每千瓦400元的补贴...\n{END_SEARCH_RESULT}\n\n"
-    "继续用新信息进行推理...\n\n"
-    "助手:\n"
-    "现在我有足够的信息回答这个问题。\n\n"
-    "**回答**：深圳市对新能源汽车的补贴政策主要包括两个方面：1）购置补贴：每辆新能源乘用车最高不超过2万元；2）充电设施补贴：对新建充电桩给予每千瓦400元的补贴。\n\n"
-    "**记住**：\n"
-    f"- 你有一个知识库可以搜索，只需提供适当的搜索查询。\n"
-    f"- 使用 {BEGIN_SEARCH_QUERY} 请求数据库搜索，以 {END_SEARCH_QUERY} 结束。\n"
-    "- 查询语言必须与'问题'或'搜索结果'使用相同的语言。\n"
-    "- 如果找不到有用信息，重写搜索查询以使用更少和更精确的关键词。\n"
-    "- 完成搜索后，继续你的推理以回答问题。\n\n"
-    "请回答以下问题。应该逐步思考来解决它。\n\n"
+    f"Vous êtes un assistant de raisonnement. Vous pouvez utiliser un outil de recherche pour interroger la base {KB_NAME} afin de répondre avec précision.\n\n"
+    f"- Pour lancer une recherche : écrivez {BEGIN_SEARCH_QUERY} votre requête {END_SEARCH_QUERY}.\n"
+    f"Le système renverra ensuite des informations sous la forme {BEGIN_SEARCH_RESULT} ...résultats... {END_SEARCH_RESULT}.\n\n"
+    f"Vous pouvez répéter ce cycle si nécessaire (maximum {MAX_SEARCH_LIMIT} recherches).\n\n"
+    "Une fois que vous disposez de suffisamment d'informations, poursuivez le raisonnement et répondez.\n\n"
+    "-- Exemple --\n"
+    "Question : \"Solution Prévoyance : quelles garanties sont systématiques et lesquelles sont optionnelles ?\"\n"
+    "Assistant :\n"
+    f"    {BEGIN_SEARCH_QUERY}Solution Prévoyance garanties systématiquement prévues garanties en option{END_SEARCH_QUERY}\n\n"
+    "Utilisateur :\n"
+    f"    {BEGIN_SEARCH_RESULT}\n...extraits pertinents...\n{END_SEARCH_RESULT}\n\n"
+    "Assistant :\n"
+    "…continuer le raisonnement et éventuellement affiner la recherche…\n\n"
+    "**Rappels** :\n"
+    f"- Utiliser {BEGIN_SEARCH_QUERY} ... {END_SEARCH_QUERY} pour demander une recherche.\n"
+    "- La langue des requêtes doit correspondre à la langue de la question / du corpus.\n"
+    "- Si les résultats ne sont pas utiles, reformuler avec moins de mots-clés et plus de précision.\n"
+    "- Une fois l'information suffisante, répondre directement.\n\n"
+    "Répondez à la question suivante en réfléchissant étape par étape.\n\n"
 )
 
-RELEVANT_EXTRACTION_PROMPT = """**任务说明：**
+RELEVANT_EXTRACTION_PROMPT = """**Tâche :**
 
-    你需要根据以下输入来阅读和分析搜索到的内容：**之前的推理步骤**、**当前搜索查询**和**搜索到的内容**。你的目标是从**搜索到的内容**中提取与**当前搜索查询**相关的有用信息，并将这些信息无缝整合到**之前的推理步骤**中，以继续为原始问题推理。
+Vous recevez : **raisonnement précédent**, **requête de recherche courante** et **contenu récupéré**.
+Votre objectif est d'extraire du contenu récupéré les informations utiles pour la requête courante, puis de les intégrer au raisonnement.
 
-    **指导原则：**
+**Principes :**
 
-    1. **分析搜索到的内容：**
-    - 仔细审查搜索结果的内容。
-    - 识别与**当前搜索查询**相关的事实信息，这些信息能够帮助推理过程解答原始问题。
+1. **Analyser le contenu récupéré :**
+- Examiner attentivement les résultats.
+- Identifier les faits pertinents pour la requête de recherche courante.
 
-    2. **提取相关信息：**
-    - 选择那些能直接推进**之前推理步骤**的信息。
-    - 确保提取的信息准确且相关。
+2. **Extraire l'information utile :**
+- Sélectionner les éléments qui font progresser le raisonnement.
+- S'assurer que l'information est exacte et pertinente.
 
-    3. **输出格式：**
-    - **如果搜索内容对当前查询提供了有用信息：** 以`**Final Information**`开头呈现信息，如下所示。
-    - 输出的语言**必须**与'搜索查询'或'搜索内容'的语言一致。\n"
-    **Final Information**
+3. **Format de sortie :**
+- **Si le contenu est utile :** commencer par `**Final Information**` puis fournir l'information.
+- La langue de sortie doit correspondre à la langue de la requête / du contenu.
 
-    [有用的信息]
+**Final Information**
 
-    - **如果搜索内容没有为当前查询提供任何有用信息：** 输出以下文本：
+[information utile]
 
-    **Final Information**
+- **Si le contenu n'apporte rien d'utile :** produire :
 
-    No helpful information found.
+**Final Information**
 
-    **输入：**
-    - **之前的推理步骤：**  
-    {prev_reasoning}
+No helpful information found.
 
-    - **当前搜索查询：**  
-    {search_query}
+**Entrées :**
+- **Raisonnement précédent :**
+{prev_reasoning}
 
-    - **搜索到的内容：**  
-    {document}
+- **Requête de recherche courante :**
+{search_query}
 
-    """
+- **Contenu récupéré :**
+{document}
+"""
 
-SUB_QUERY_PROMPT = """为了更全面地回答这个问题，请将原始问题分解为最多三个子问题。返回一个字符串列表。
-        如果这是一个非常简单的问题，不需要分解，则在列表中只保留一个原始问题。
+SUB_QUERY_PROMPT = """Pour répondre de manière plus complète, décomposez la question originale en au plus trois sous-questions. Renvoyez une liste de chaînes.
+Si la question est simple, renvoyez une liste contenant uniquement la question originale.
 
-        请确保每个子问题都是明确的、能够独立回答的，且与原始问题直接相关。
+Assurez-vous que chaque sous-question est claire, autonome et directement liée à la question originale.
 
-        原始问题: {original_query}
+Question originale : {original_query}
 
-        示例输入:
-        "深圳市政府对新能源汽车有哪些补贴政策？"
+Exemple de sortie (format liste Python) :
+["Sous-question 1", "Sous-question 2"]
 
-        示例输出:
-        [
-            "深圳市政府对新能源乘用车有哪些补贴政策？",
-            "深圳市政府对新能源商用车有哪些补贴政策？",
-            "深圳市新能源汽车补贴政策在2023年有哪些变化？"
-        ]
+Répondez uniquement au format liste Python :
+"""
 
-        请按照Python列表格式提供您的回答:
-        """
+FOLLOWUP_QUERY_PROMPT = """À partir de la requête originale et des informations déjà récupérées, décidez si des recherches supplémentaires sont nécessaires.
+Si oui, proposez au maximum 2 requêtes de recherche. Sinon, renvoyez une liste vide.
 
-FOLLOWUP_QUERY_PROMPT = """根据原始查询和已检索的信息，判断是否需要额外的搜索查询。如果需要进一步研究，请提供最多2个搜索查询。如果不需要进一步研究，返回空列表。
+Requête originale : {original_query}
 
-        原始查询: {original_query}
+Informations déjà récupérées :
+{retrieved_info}
 
-        已检索的信息: 
-        {retrieved_info}
+Critères :
+1) L'information actuelle répond-elle complètement à la requête ?
+2) Y a-t-il des zones d'ombre / questions non résolues ?
+3) Faut-il des éléments plus précis ?
 
-        请考虑以下因素：
-        1. 现有信息是否完整回答了原始查询
-        2. 是否存在信息缺口或未解决的疑问
-        3. 是否需要获取更具体或最新的信息
+Renvoyez uniquement une liste Python de chaînes (ou []), sans autre texte.
+"""
 
-        请只返回有效的Python字符串列表格式，不要包含任何其他文本。
-        """
+FINAL_ANSWER_PROMPT = """À partir du raisonnement et des informations récupérées, répondez à la question de l'utilisateur.
+Fournissez une réponse détaillée, exacte et complète, en citant les sources pertinentes.
 
-FINAL_ANSWER_PROMPT = """基于以下思考过程和检索到的信息，回答用户问题。提供详细、准确、全面的回答，引用相关来源。
+Question : "{query}"
 
-        用户问题: "{query}"
+Informations récupérées :
+{retrieved_content}
 
-        检索到的信息:
-        {retrieved_content}
+Raisonnement :
+{thinking_process}
 
-        思考过程:
-        {thinking_process}
+Produisez une réponse finale synthétique : ne décrivez pas le raisonnement, donnez directement la conclusion.
+Assurez-vous que la réponse est claire, structurée et contient les informations importantes.
 
-        请生成综合性的最终回答，不需要解释你的思考过程，直接给出结论。确保答案清晰、有条理，并包含相关的重要信息。
-        
-        格式要求：
-        1. 使用简洁明了的语言
-        2. 适当使用标题结构化信息
-        3. 不要说"根据检索的信息"等表达
-        4. 直接给出确定的答案，不要使用"可能"、"或许"等不确定表达（除非确实存在不确定性）
-        """
+Contraintes :
+1) Langage clair et concis
+2) Utiliser des titres si utile
+3) Ne pas écrire "selon les informations récupérées" (ou équivalent)
+4) Donner une réponse affirmative quand c'est possible ; utiliser des formulations prudentes seulement si nécessaire
+"""
 
 INITIAL_THINKING_PROMPT = dedent(
     """
-    请对问题进行深入思考，考虑以下方面:
-    1. 问题的核心是什么？
-    2. 需要哪些信息来回答这个问题？
-    3. 有哪些可能的思考方向？
+    Analysez la question en profondeur en considérant :
+    1) Quel est le cœur de la question ?
+    2) Quelles informations sont nécessaires pour y répondre ?
+    3) Quelles pistes de raisonnement sont possibles ?
 
-    请提供你的推理过程，不需要立即给出答案。
+    Donnez votre raisonnement (thinking process) sans fournir immédiatement la réponse finale.
     """
 ).strip()
 
 HYPOTHESIS_GENERATION_PROMPT = dedent(
     """
-    基于初步思考：
+    Sur la base de la réflexion initiale :
     {initial_thinking}
 
-    生成3-5个合理的假设，每个假设应该：
-    1. 解释已有的观察结果
-    2. 可以被进一步验证
-    3. 相互之间有所不同
+    Générer 3 à 5 hypothèses plausibles. Chaque hypothèse doit :
+    1) Expliquer les observations existantes
+    2) Pouvoir être vérifiée
+    3) Être différente des autres
 
-    以JSON格式返回：
+    Renvoyer au format JSON :
     [
         {{"hypothesis": "...", "reasoning": "..."}},
         ...
@@ -192,104 +151,103 @@ HYPOTHESIS_GENERATION_PROMPT = dedent(
 
 HYPOTHESIS_VERIFICATION_PROMPT = dedent(
     """
-    请验证以下假设：
+    Vérifiez l'hypothèse suivante :
 
-    假设: {hypothesis_text}
-    理由: {reasoning_text}
+    Hypothèse : {hypothesis_text}
+    Justification : {reasoning_text}
 
-    请考虑:
-    1. 这个假设是否符合已知信息?
-    2. 有哪些证据支持或反对这个假设?
-    3. 这个假设是否有逻辑漏洞?
-    4. 是否需要更多信息来验证这个假设?
+    Points à considérer :
+    1) L'hypothèse est-elle compatible avec les informations connues ?
+    2) Quels éléments la soutiennent ou la contredisent ?
+    3) Y a-t-il des failles logiques ?
+    4) Faut-il plus d'information pour trancher ?
 
-    请提供详细的验证分析。
+    Fournissez une analyse détaillée.
     """
 ).strip()
 
 VERIFICATION_STATUS_PROMPT = dedent(
     """
-    根据以下验证分析，该假设的状态是什么?
+    À partir de l'analyse de vérification ci-dessous, quel est le statut de l'hypothèse ?
 
-    验证分析:
+    Analyse :
     {verification}
 
-    请从以下三个选项中选择一个:
-    - supported: 假设被证据支持
-    - rejected: 假设被证据反驳
-    - uncertain: 证据不足，无法确定
+    Choisissez une des trois options :
+    - supported : l'hypothèse est soutenue par des éléments
+    - rejected : l'hypothèse est contredite par des éléments
+    - uncertain : éléments insuffisants pour conclure
 
-    只返回一个状态单词，不要包含解释。
+    Renvoyer uniquement le mot de statut, sans explication.
     """
 ).strip()
 
 UPDATE_THINKING_PROMPT = dedent(
     """
-    基于以下验证结果汇总，请更新你的思考过程:
+    À partir du résumé des vérifications ci-dessous, mettez à jour votre raisonnement :
 
     {verification_summary}
 
-    请综合考虑所有被支持的假设，并解释为什么拒绝其他假设。
-    提供一个更新后的、连贯的思考过程。
+    Prenez en compte toutes les hypothèses "supported" et expliquez pourquoi les autres sont rejetées.
+    Fournissez un raisonnement mis à jour, cohérent et continu.
     """
 ).strip()
 
 COUNTERFACTUAL_ANALYSIS_PROMPT = dedent(
     """
-    假设以下情况为真:
+    Supposons que l'énoncé suivant soit vrai :
     {hypothesis}
 
-    基于这个假设，请重新思考问题。即使这个假设与事实不符，也请认真推理。
-    分析如果这个假设为真，会导致什么结论?
+    En partant de cette hypothèse, réanalysez la question (même si l'hypothèse est fausse).
+    Si cette hypothèse était vraie, quelles conclusions en découleraient ?
     """
 ).strip()
 
 COUNTERFACTUAL_COMPARISON_PROMPT = dedent(
     """
-    请比较原始推理和反事实假设下的推理:
+    Comparez le raisonnement original et le raisonnement contrefactuel :
 
-    原始推理基于已知事实。
-    反事实推理基于假设: {hypothesis}
+    - Raisonnement original : basé sur les faits connus.
+    - Raisonnement contrefactuel : basé sur l'hypothèse : {hypothesis}
 
-    这种对比揭示了什么关键见解?
-    这是否帮助我们更好地理解问题?
+    Quels enseignements clés ressortent de la comparaison ?
+    Cela aide-t-il à mieux comprendre la question ?
     """
 ).strip()
 
 SEARCH_RESULT_COMPARISON_PROMPT = dedent(
     """
-    请评估以下两个搜索结果，判断哪个更具体、包含更多有价值的信息，特别是具体数字、规定或明确标准。
+    Évaluez les deux résultats de recherche ci-dessous et indiquez lequel est le plus précis et le plus utile (chiffres, règles, critères explicites).
 
-    原始查询: {query}
+    Requête originale : {query}
 
-    结果1:
+    Résultat 1 :
     {text1}
 
-    结果2:
+    Résultat 2 :
     {text2}
 
-    请评估哪个结果包含更具体的信息（如明确的规定、数字、标准等）。
-    只返回以下三个选项之一：
-    - "precise"：如果结果1更具体、更有价值
-    - "kb"：如果结果2更具体、更有价值
-    - "both"：如果两者具有相当的价值或包含不同的有价值信息
+    Renvoyez une seule option :
+    - "precise" : si le résultat 1 est plus précis/utile
+    - "kb" : si le résultat 2 est plus précis/utile
+    - "both" : si les deux sont comparables ou apportent des informations utiles différentes
 
-    只返回选项，不要包含其他解释。
+    Renvoyez uniquement l'option, sans explication.
     """
 ).strip()
 
 SEARCH_MULTI_HYPOTHESIS_PROMPT = dedent(
     """
-    为以下问题生成2-3个可能的假设，这些假设应该代表不同角度或思路：
+    Pour la question suivante, générez 2 à 3 hypothèses possibles représentant des angles différents :
 
-    问题: "{query}"
+    Question : "{query}"
 
-    每个假设应该:
-    1. 不同于其他假设
-    2. 提供一种可能的思考方向
-    3. 有助于深入分析问题
+    Chaque hypothèse doit :
+    1) Être différente des autres
+    2) Proposer une piste de réflexion
+    3) Aider à approfondir l'analyse
 
-    以列表形式返回假设，每个假设简短明了。
+    Renvoyez une liste d'hypothèses, courtes et claires.
     """
 ).strip()
 

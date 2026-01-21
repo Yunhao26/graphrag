@@ -13,10 +13,10 @@ from graphrag_agent.config.settings import community_algorithm
 
 @monitor_performance(endpoint="send_message")
 def send_message(message: str) -> Dict:
-    """发送聊天消息到 FastAPI 后端，带性能监控"""
+    """Envoyer un message au backend FastAPI (avec monitoring de performance)."""
     start_time = time.time()
     try:
-        # 构建请求参数
+        # Construire les paramètres de requête
         params = {
             "message": message,
             "session_id": st.session_state.session_id,
@@ -24,26 +24,36 @@ def send_message(message: str) -> Dict:
             "agent_type": st.session_state.agent_type
         }
         
-        # 如果是深度研究Agent，添加是否使用增强版工具的参数
+        # deep_research_agent : paramètres spécifiques
         if st.session_state.agent_type == "deep_research_agent":
             params["use_deeper_tool"] = st.session_state.get("use_deeper_tool", True)
             params["show_thinking"] = st.session_state.get("show_thinking", False)
         
-        # 如果是融合Agent，添加特定参数
+        # fusion_agent : paramètres spécifiques
         if st.session_state.agent_type == "fusion_agent":
             params["use_chain_exploration"] = st.session_state.get("use_chain_exploration", True)
         
         response = requests.post(
             f"{API_URL}/chat",
             json=params,
-            # timeout=120  # 增加超时时间
+            # timeout=120  # augmenter le timeout si nécessaire
         )
+
+        # 如果后端返回 4xx/5xx，尽量把 detail 展示出来（避免前端空白）
+        if response.status_code != 200:
+            try:
+                payload = response.json()
+                detail = payload.get("detail") or payload
+            except Exception:
+                detail = response.text
+            st.error(f"后端请求失败 (HTTP {response.status_code}): {detail}")
+            return {"answer": f"后端请求失败 (HTTP {response.status_code}): {detail}"}
         
-        # 记录性能
+        # Performance
         duration = time.time() - start_time
-        print(f"前端API调用耗时: {duration:.4f}s")
+        print(f"Temps d'appel API (frontend): {duration:.4f}s")
         
-        # 在会话中保存性能数据
+        # Stocker les métriques en session
         if 'performance_metrics' not in st.session_state:
             st.session_state.performance_metrics = []
             
@@ -56,36 +66,37 @@ def send_message(message: str) -> Dict:
         
         return response.json()
     except requests.exceptions.RequestException as e:
-        # 记录错误性能
+        # Performance (erreur)
         duration = time.time() - start_time
-        print(f"前端API调用错误: {str(e)} ({duration:.4f}s)")
+        print(f"Erreur d'appel API (frontend): {str(e)} ({duration:.4f}s)")
         
-        st.error(f"服务器连接错误: {str(e)}")
-        return None
+        st.error(f"Erreur de connexion au serveur : {str(e)}")
+        # 返回一个统一结构，避免上层拿不到 answer
+        return {"answer": f"连接后端失败: {str(e)}"}
 
 def send_message_stream(message: str, on_token: Callable[[str, bool], None]) -> str:
     """
-    向 FastAPI 后端发送聊天消息，获取流式响应
+    Envoyer un message au backend FastAPI et récupérer une réponse en streaming.
     
     Args:
-        message: 要发送的消息
-        on_token: 处理令牌的回调函数
+        message: message à envoyer
+        on_token: callback de traitement des tokens
         
     Returns:
-        str: 收集的思考内容（如果有）
+        str: contenu de raisonnement collecté (si présent)
     """
-    # 如果调试模式启用，直接回退到非流式API
+    # En mode debug, fallback vers l'API non-streaming
     if st.session_state.debug_mode:
-        print("调试模式已启用，使用非流式API")
+        print("Mode debug activé : utilisation de l'API non-streaming")
         response = send_message(message)
         if response and "answer" in response:
             on_token(response["answer"])
-            # 如果有思考内容，返回它
+            # Retourner le raisonnement si présent
             return response.get("raw_thinking", "")
         return ""
         
     try:
-        # 构建请求参数
+        # Construire les paramètres
         params = {
             "message": message,
             "session_id": st.session_state.session_id,
@@ -93,86 +104,96 @@ def send_message_stream(message: str, on_token: Callable[[str, bool], None]) -> 
             "agent_type": st.session_state.agent_type
         }
         
-        # 如果是深度研究Agent，添加特定参数
+        # deep_research_agent : paramètres spécifiques
         if st.session_state.agent_type == "deep_research_agent":
             params["use_deeper_tool"] = st.session_state.get("use_deeper_tool", True)
             params["show_thinking"] = st.session_state.get("show_thinking", False)
         
-        # 如果是融合Agent，添加特定参数
+        # fusion_agent : paramètres spécifiques
         if st.session_state.agent_type == "fusion_agent":
             params["use_chain_exploration"] = st.session_state.get("use_chain_exploration", True)
         
-        # 设置 SSE 连接
+        # Connexion SSE
         import sseclient
         import requests
         import json
         
-        # 非阻塞模式发起请求
+        # Requête streaming
         response = requests.post(
             f"{API_URL}/chat/stream",
             json=params,
             stream=True,
             headers={"Accept": "text/event-stream"}
         )
+
+        # 非 200：直接返回错误（不要进入 SSE 解析，避免前端 fallback 后出现空白）
+        if response.status_code != 200:
+            try:
+                payload = response.json()
+                detail = payload.get("detail") or payload
+            except Exception:
+                detail = response.text
+            on_token(f"\n\nErreur: HTTP {response.status_code} - {detail}")
+            return ""
         
-        # 设置 SSE 客户端
+        # Client SSE
         client = sseclient.SSEClient(response)
         
-        # 处理每个事件
+        # Traiter les événements
         thinking_content = ""
         
         for event in client.events():
             try:
-                # 确保解析 JSON 时捕获所有可能的异常
+                # Parser le JSON avec gestion d'erreurs
                 try:
                     data = json.loads(event.data)
                 except json.JSONDecodeError as e:
-                    print(f"JSON解析错误: {str(e)}, 原始数据: {event.data[:100]}")
+                    print(f"Erreur de parsing JSON: {str(e)}, données: {event.data[:100]}")
                     continue
                 
-                # 处理不同事件类型
+                # Traiter selon le type d'événement
                 if data.get("status") == "token":
-                    # 模型输出的令牌
+                    # Token de sortie
                     on_token(data.get("content", ""))
                 elif data.get("status") == "thinking":
-                    # 思考过程块
+                    # Bloc de raisonnement
                     chunk = data.get("content", "")
                     thinking_content += chunk
                     on_token(chunk, is_thinking=True)
                 elif data.get("status") == "execution_log" and st.session_state.debug_mode:
-                    # 处理执行日志
+                    # Logs d'exécution (mode debug)
                     if "execution_log" not in st.session_state:
                         st.session_state.execution_log = []
                     st.session_state.execution_log.append(data.get("content", {}))
                 elif data.get("status") == "done":
-                    # 完成通知
+                    # Terminé
                     break
                 elif data.get("status") == "error":
-                    # 错误通知
-                    on_token(f"\n\n错误: {data.get('message', '未知错误')}")
+                    # Erreur
+                    on_token(f"\n\nErreur: {data.get('message', 'Erreur inconnue')}")
                     break
                 else:
-                    # 其他状态类型处理
+                    # Autres statuts
                     pass
             except Exception as e:
-                # 处理任何未捕获的异常
-                print(f"处理SSE事件时出错: {str(e)}")
+                # Erreur inattendue
+                print(f"Erreur lors du traitement SSE: {str(e)}")
                 continue
         
-        # 返回收集的思考内容用于存储
+        # Retourner le raisonnement collecté
         return thinking_content
     except Exception as e:
-        # 处理连接错误
-        on_token(f"\n\n连接错误: {str(e)}")
-        print(f"流式API连接错误: {str(e)}")
-        return None
+        # Erreur de connexion / streaming
+        on_token(f"\n\nErreur de connexion: {str(e)}")
+        print(f"Erreur de connexion API streaming: {str(e)}")
+        return ""
 
 @monitor_performance(endpoint="send_feedback")
 def send_feedback(message_id: str, query: str, is_positive: bool, thread_id: str, agent_type: str = "graph_agent"):
-    """向后端发送用户反馈"""
+    """Envoyer un feedback utilisateur au backend."""
     start_time = time.time()
     try:
-        # 确保 agent_type 有值
+        # S'assurer que agent_type est défini
         if not agent_type:
             agent_type = "graph_agent"
             
@@ -183,16 +204,16 @@ def send_feedback(message_id: str, query: str, is_positive: bool, thread_id: str
                 "query": query,
                 "is_positive": is_positive,
                 "thread_id": thread_id,
-                "agent_type": agent_type  # 确保这个字段被包含在请求中
+                "agent_type": agent_type  # s'assurer que ce champ est présent
             },
             timeout=10
         )
         
-        # 记录性能
+        # Performance
         duration = time.time() - start_time
-        print(f"前端反馈API调用耗时: {duration:.4f}s")
+        print(f"Temps d'appel API feedback (frontend): {duration:.4f}s")
         
-        # 在会话中保存性能数据
+        # Stocker les métriques en session
         if 'performance_metrics' not in st.session_state:
             st.session_state.performance_metrics = []
             
@@ -203,26 +224,26 @@ def send_feedback(message_id: str, query: str, is_positive: bool, thread_id: str
             "is_positive": is_positive
         })
         
-        # 记录和返回响应
+        # Retourner la réponse
         try:
             return response.json()
         except:
-            return {"status": "error", "action": "解析响应失败"}
+            return {"status": "error", "action": "Échec de parsing de la réponse"}
     except requests.exceptions.RequestException as e:
-        # 记录错误性能
+        # Performance (erreur)
         duration = time.time() - start_time
-        print(f"前端反馈API调用错误: {str(e)} ({duration:.4f}s)")
+        print(f"Erreur d'appel API feedback (frontend): {str(e)} ({duration:.4f}s)")
         
-        st.error(f"发送反馈时出错: {str(e)}")
+        st.error(f"Erreur lors de l'envoi du feedback : {str(e)}")
         return {"status": "error", "action": str(e)}
 
 @monitor_performance(endpoint="get_knowledge_graph")
 def get_knowledge_graph(limit: int = 100, query: str = None) -> Dict:
-    """获取知识图谱数据"""
-    # 生成缓存键
+    """Récupérer les données du graphe de connaissances."""
+    # Clé de cache
     cache_key = f"kg:limit={limit}:query={query}"
     
-    # 检查缓存
+    # Cache
     if cache_key in st.session_state.cache.get('knowledge_graphs', {}):
         return st.session_state.cache['knowledge_graphs'][cache_key]
     
@@ -238,24 +259,24 @@ def get_knowledge_graph(limit: int = 100, query: str = None) -> Dict:
         )
         result = response.json()
         
-        # 缓存结果
+        # Mettre en cache
         if 'knowledge_graphs' not in st.session_state.cache:
             st.session_state.cache['knowledge_graphs'] = {}
         st.session_state.cache['knowledge_graphs'][cache_key] = result
         
         return result
     except requests.exceptions.RequestException as e:
-        st.error(f"获取知识图谱时出错: {str(e)}")
+        st.error(f"Erreur lors de la récupération du graphe : {str(e)}")
         return {"nodes": [], "links": []}
 
 def get_knowledge_graph_from_message(message: str, query: str = None):
-    """从AI响应中提取知识图谱数据"""
-    # 生成缓存键 - 使用消息哈希和查询组合
+    """Extraire des données de graphe à partir d'une réponse (texte) de l'IA."""
+    # Clé de cache (hash du message + query)
     import hashlib
     message_hash = hashlib.md5(message.encode()).hexdigest()
     cache_key = f"kg_msg:{message_hash}:query={query}"
     
-    # 检查缓存
+    # Cache
     if cache_key in st.session_state.cache.get('knowledge_graphs', {}):
         return st.session_state.cache['knowledge_graphs'][cache_key]
     
@@ -271,20 +292,20 @@ def get_knowledge_graph_from_message(message: str, query: str = None):
         )
         result = response.json()
         
-        # 缓存结果
+        # Mettre en cache
         if 'knowledge_graphs' not in st.session_state.cache:
             st.session_state.cache['knowledge_graphs'] = {}
         st.session_state.cache['knowledge_graphs'][cache_key] = result
         
         return result
     except requests.exceptions.RequestException as e:
-        st.error(f"从响应提取知识图谱时出错: {str(e)}")
+        st.error(f"Erreur lors de l'extraction du graphe depuis la réponse : {str(e)}")
         return {"nodes": [], "links": []}
 
 @monitor_performance(endpoint="get_source_content")
 def get_source_content(source_id: str) -> Dict:
-    """获取源内容"""
-    # 检查缓存
+    """Récupérer le contenu source."""
+    # Cache
     cache_key = f"content:{source_id}"
     if cache_key in st.session_state.cache.get('api_responses', {}):
         return st.session_state.cache['api_responses'][cache_key]
@@ -297,19 +318,19 @@ def get_source_content(source_id: str) -> Dict:
         )
         result = response.json()
         
-        # 缓存结果
+        # Mettre en cache
         if 'api_responses' not in st.session_state.cache:
             st.session_state.cache['api_responses'] = {}
         st.session_state.cache['api_responses'][cache_key] = result
         
         return result
     except requests.exceptions.RequestException as e:
-        st.error(f"获取源内容时出错: {str(e)}")
+        st.error(f"Erreur lors de la récupération du contenu source : {str(e)}")
         return None
 
 def get_source_file_info(source_id: str) -> dict:
-    """获取源ID对应的文件信息"""
-    # 检查缓存
+    """Récupérer les informations de fichier pour un source_id."""
+    # Cache
     if source_id in st.session_state.cache.get('source_info', {}):
         return st.session_state.cache['source_info'][source_id]
     
@@ -321,17 +342,17 @@ def get_source_file_info(source_id: str) -> dict:
         )
         result = response.json()
         
-        # 缓存结果
+        # Mettre en cache
         if 'source_info' not in st.session_state.cache:
             st.session_state.cache['source_info'] = {}
         st.session_state.cache['source_info'][source_id] = result
         
         return result
     except requests.exceptions.RequestException as e:
-        st.error(f"获取源文件信息时出错: {str(e)}")
-        default_info = {"file_name": f"源文本 {source_id}"}
+        st.error(f"Erreur lors de la récupération des infos de source : {str(e)}")
+        default_info = {"file_name": f"Source {source_id}"}
         
-        # 缓存默认结果
+        # Mettre en cache le fallback
         if 'source_info' not in st.session_state.cache:
             st.session_state.cache['source_info'] = {}
         st.session_state.cache['source_info'][source_id] = default_info
@@ -339,13 +360,13 @@ def get_source_file_info(source_id: str) -> dict:
         return default_info
 
 def get_source_file_info_batch(source_ids: list) -> dict:
-    """获取多个源ID对应的文件信息
+    """Récupérer les informations de fichier pour plusieurs source_ids.
     
     Args:
-        source_ids: 源ID列表
+        source_ids: liste de source_ids
         
     Returns:
-        Dict: ID到文件信息的映射字典
+        Dict: mapping source_id -> infos fichier
     """
     try:
         response = requests.post(
@@ -355,47 +376,47 @@ def get_source_file_info_batch(source_ids: list) -> dict:
         )
         return response.json()
     except requests.exceptions.RequestException as e:
-        st.error(f"批量获取源文件信息时出错: {str(e)}")
-        return {sid: {"file_name": f"源文本 {sid}"} for sid in source_ids}
+        st.error(f"Erreur lors de la récupération batch des infos de sources : {str(e)}")
+        return {sid: {"file_name": f"Source {sid}"} for sid in source_ids}
 
 @monitor_performance(endpoint="kg_reasoning")
 def get_kg_reasoning(reasoning_type, entity_a, entity_b=None, max_depth=3, algorithm=community_algorithm):
-    """知识图谱推理API调用"""
+    """Appel API : raisonnement sur le graphe de connaissances."""
     try:
         params = {
             "reasoning_type": reasoning_type,
             "entity_a": entity_a.strip() if entity_a else "",
-            "max_depth": min(max(1, max_depth), 5),  # 确保在1-5的范围内
+            "max_depth": min(max(1, max_depth), 5),  # borné à [1,5]
             "algorithm": algorithm
         }
         
         if entity_b:
             params["entity_b"] = entity_b.strip()
         
-        # print(f"发送知识图谱推理请求: {params}")
+        # print(f"Requête de raisonnement graphe: {params}")
         
-        # 使用JSON格式发送请求
+        # Envoyer en JSON
         response = requests.post(
             f"{API_URL}/kg_reasoning",
             json=params,
-            timeout=60  # 社区检测可能需要更长时间
+            timeout=60  # la détection de communautés peut être plus longue
         )
         
         if response.status_code != 200:
-            st.error(f"API请求失败: HTTP {response.status_code}")
+            st.error(f"Échec de requête API : HTTP {response.status_code}")
             try:
                 error_details = response.json()
-                return {"error": f"API错误: {error_details.get('detail', '未知错误')}", "nodes": [], "links": []}
+                return {"error": f"Erreur API: {error_details.get('detail', 'Erreur inconnue')}", "nodes": [], "links": []}
             except:
-                return {"error": f"API错误: HTTP {response.status_code}", "nodes": [], "links": []}
+                return {"error": f"Erreur API: HTTP {response.status_code}", "nodes": [], "links": []}
         
         return response.json()
     except requests.exceptions.RequestException as e:
-        st.error(f"知识图谱推理请求失败: {str(e)}")
+        st.error(f"Échec de la requête de raisonnement graphe : {str(e)}")
         return {"error": str(e), "nodes": [], "links": []}
 
 def get_entity_types():
-    """获取所有实体类型"""
+    """Récupérer la liste des types d'entités."""
     try:
         response = requests.get(
             f"{API_URL}/entity_types",
@@ -404,11 +425,11 @@ def get_entity_types():
         result = response.json()
         return result.get("entity_types", [])
     except requests.exceptions.RequestException as e:
-        st.error(f"获取实体类型失败: {str(e)}")
+        st.error(f"Erreur lors de la récupération des types d'entités : {str(e)}")
         return []
 
 def get_relation_types():
-    """获取所有关系类型"""
+    """Récupérer la liste des types de relations."""
     try:
         response = requests.get(
             f"{API_URL}/relation_types",
@@ -417,11 +438,11 @@ def get_relation_types():
         result = response.json()
         return result.get("relation_types", [])
     except requests.exceptions.RequestException as e:
-        st.error(f"获取关系类型失败: {str(e)}")
+        st.error(f"Erreur lors de la récupération des types de relations : {str(e)}")
         return []
 
 def get_entities(filters=None):
-    """获取实体列表，支持筛选"""
+    """Récupérer la liste des entités (avec filtres optionnels)."""
     try:
         if not filters:
             filters = {}
@@ -434,11 +455,11 @@ def get_entities(filters=None):
         result = response.json()
         return result.get("entities", [])
     except requests.exceptions.RequestException as e:
-        st.error(f"获取实体列表失败: {str(e)}")
+        st.error(f"Erreur lors de la récupération des entités : {str(e)}")
         return []
 
 def get_relations(filters=None):
-    """获取关系列表，支持筛选"""
+    """Récupérer la liste des relations (avec filtres optionnels)."""
     try:
         if not filters:
             filters = {}
@@ -451,11 +472,11 @@ def get_relations(filters=None):
         result = response.json()
         return result.get("relations", [])
     except requests.exceptions.RequestException as e:
-        st.error(f"获取关系列表失败: {str(e)}")
+        st.error(f"Erreur lors de la récupération des relations : {str(e)}")
         return []
 
 def create_entity(entity_data):
-    """创建新实体"""
+    """Créer une nouvelle entité."""
     try:
         response = requests.post(
             f"{API_URL}/entity/create",
@@ -464,11 +485,11 @@ def create_entity(entity_data):
         )
         return response.json()
     except requests.exceptions.RequestException as e:
-        st.error(f"创建实体失败: {str(e)}")
+        st.error(f"Échec de création de l'entité : {str(e)}")
         return {"success": False, "message": str(e)}
 
 def update_entity(entity_data):
-    """更新实体"""
+    """Mettre à jour une entité."""
     try:
         response = requests.post(
             f"{API_URL}/entity/update",
@@ -477,11 +498,11 @@ def update_entity(entity_data):
         )
         return response.json()
     except requests.exceptions.RequestException as e:
-        st.error(f"更新实体失败: {str(e)}")
+        st.error(f"Échec de mise à jour de l'entité : {str(e)}")
         return {"success": False, "message": str(e)}
 
 def delete_entity(entity_id):
-    """删除实体"""
+    """Supprimer une entité."""
     try:
         response = requests.post(
             f"{API_URL}/entity/delete",
@@ -490,11 +511,11 @@ def delete_entity(entity_id):
         )
         return response.json()
     except requests.exceptions.RequestException as e:
-        st.error(f"删除实体失败: {str(e)}")
+        st.error(f"Échec de suppression de l'entité : {str(e)}")
         return {"success": False, "message": str(e)}
 
 def create_relation(relation_data):
-    """创建新关系"""
+    """Créer une nouvelle relation."""
     try:
         response = requests.post(
             f"{API_URL}/relation/create",
@@ -503,11 +524,11 @@ def create_relation(relation_data):
         )
         return response.json()
     except requests.exceptions.RequestException as e:
-        st.error(f"创建关系失败: {str(e)}")
+        st.error(f"Échec de création de la relation : {str(e)}")
         return {"success": False, "message": str(e)}
 
 def update_relation(relation_data):
-    """更新关系"""
+    """Mettre à jour une relation."""
     try:
         response = requests.post(
             f"{API_URL}/relation/update",
@@ -516,11 +537,11 @@ def update_relation(relation_data):
         )
         return response.json()
     except requests.exceptions.RequestException as e:
-        st.error(f"更新关系失败: {str(e)}")
+        st.error(f"Échec de mise à jour de la relation : {str(e)}")
         return {"success": False, "message": str(e)}
 
 def delete_relation(relation_data):
-    """删除关系"""
+    """Supprimer une relation."""
     try:
         response = requests.post(
             f"{API_URL}/relation/delete",
@@ -529,43 +550,43 @@ def delete_relation(relation_data):
         )
         return response.json()
     except requests.exceptions.RequestException as e:
-        st.error(f"删除关系失败: {str(e)}")
+        st.error(f"Échec de suppression de la relation : {str(e)}")
         return {"success": False, "message": str(e)}
 
 def clear_chat():
-    """清除聊天历史"""
+    """Effacer l'historique de conversation."""
     try:
-        # 清除前端状态
+        # Réinitialiser l'état frontend
         st.session_state.processing_lock = False
         st.session_state.messages = []
         st.session_state.execution_log = None
         st.session_state.kg_data = None
         st.session_state.source_content = None
         
-        # 重要：也要清除current_kg_message
+        # Important : réinitialiser aussi current_kg_message
         if 'current_kg_message' in st.session_state:
             del st.session_state.current_kg_message
         
-        # 清除后端状态
+        # Réinitialiser l'état backend
         response = requests.post(
             f"{API_URL}/clear",
             json={"session_id": st.session_state.session_id}
         )
         
         if response.status_code != 200:
-            st.error("清除后端对话历史失败")
+            st.error("Échec de la réinitialisation de l'historique côté backend")
             return
             
-        # 重新生成会话ID
+        # Nouveau session_id
         st.session_state.session_id = str(uuid.uuid4())
         st.rerun()
         
     except Exception as e:
         st.session_state.processing_lock = False
-        st.error(f"清除对话时发生错误: {str(e)}")
+        st.error(f"Erreur lors de la réinitialisation de la conversation : {str(e)}")
 
 def clear_cache(cache_type=None):
-    """清除指定类型或所有缓存"""
+    """Effacer un type de cache spécifique ou tous les caches."""
     if cache_type and cache_type in st.session_state.cache:
         st.session_state.cache[cache_type] = {}
     elif not cache_type:
@@ -579,37 +600,37 @@ def clear_cache(cache_type=None):
 
 
 class ApiBatchProcessor:
-    """API请求批处理器，合并短时间内的相似请求"""
+    """Batcher des requêtes API afin de regrouper des requêtes similaires dans une courte fenêtre."""
     
     def __init__(self, batch_window=0.5, max_batch_size=10):
         """
-        初始化批处理器
+        Initialiser le batcher.
         
         Args:
-            batch_window: 批处理窗口时间(秒)
-            max_batch_size: 最大批量大小
+            batch_window: fenêtre de batch (secondes)
+            max_batch_size: taille max du batch
         """
         self.batch_window = batch_window
         self.max_batch_size = max_batch_size
-        self.queues = {}  # 每种请求类型的队列
-        self.locks = {}   # 每种队列的锁
-        self.threads = {} # 处理线程
+        self.queues = {}  # files d'attente par type
+        self.locks = {}   # verrous par type
+        self.threads = {} # threads de traitement
         self.running = True
     
     def add_request(self, request_type, request_data, callback):
         """
-        添加请求到队列
+        Ajouter une requête dans la file d'attente.
         
         Args:
-            request_type: 请求类型(例如'source_info', 'kg_data')
-            request_data: 请求数据
-            callback: 回调函数，处理结果返回
+            request_type: type de requête (ex. 'source_info', 'kg_data')
+            request_data: données de requête
+            callback: callback pour renvoyer le résultat
         """
-        # 如果是第一次使用这种请求类型，初始化
+        # Initialiser si première utilisation
         if request_type not in self.queues:
             self.queues[request_type] = queue.Queue()
             self.locks[request_type] = threading.Lock()
-            # 启动处理线程
+            # Démarrer le thread de traitement
             self.threads[request_type] = threading.Thread(
                 target=self._process_queue,
                 args=(request_type,),
@@ -617,31 +638,31 @@ class ApiBatchProcessor:
             )
             self.threads[request_type].start()
         
-        # 添加到队列
+        # Ajouter à la file
         self.queues[request_type].put((request_data, callback))
     
     def _process_queue(self, request_type):
         """
-        处理特定类型的请求队列
+        Traiter la file pour un type de requête donné.
         
         Args:
-            request_type: 请求类型
+            request_type: type de requête
         """
         while self.running:
             batch = []
             callbacks = []
             
-            # 尝试在窗口时间内收集请求
+            # Collecter des requêtes dans la fenêtre de batch
             try:
-                # 获取第一个请求，阻塞等待
+                # Premier élément (bloquant)
                 first_request, first_callback = self.queues[request_type].get(block=True)
                 batch.append(first_request)
                 callbacks.append(first_callback)
                 
-                # 设置批处理结束时间
+                # Fin de fenêtre
                 end_time = time.time() + self.batch_window
                 
-                # 收集更多请求直到窗口结束或达到最大批量
+                # Collecter jusqu'à la fin de fenêtre ou max_batch_size
                 while time.time() < end_time and len(batch) < self.max_batch_size:
                     try:
                         request, callback = self.queues[request_type].get(block=False)
@@ -650,41 +671,41 @@ class ApiBatchProcessor:
                     except queue.Empty:
                         break
                 
-                # 处理批量请求
+                # Exécuter
                 if len(batch) > 1:
-                    # 执行批量处理
+                    # Batch
                     self._execute_batch(request_type, batch, callbacks)
                 else:
-                    # 单个请求，直接处理
+                    # Single
                     self._execute_single(request_type, batch[0], callbacks[0])
                     
             except Exception as e:
-                print(f"批处理错误({request_type}): {e}")
-                time.sleep(0.1)  # 避免CPU占用过高
+                print(f"Erreur batch ({request_type}): {e}")
+                time.sleep(0.1)  # éviter une boucle CPU
     
     def _execute_batch(self, request_type, batch, callbacks):
-        """执行批量请求"""
+        """Exécuter une requête batch."""
         try:
             if request_type == 'source_info':
-                # 批量获取源信息
+                # Infos source (batch)
                 source_ids = batch
                 results = self._batch_get_source_info(source_ids)
                 
-                # 处理回调
+                # Callbacks
                 for i, callback in enumerate(callbacks):
                     source_id = source_ids[i]
                     if source_id in results:
                         callback(results[source_id])
                     else:
-                        # 默认结果
-                        callback({"file_name": f"源文本 {source_id}"})
+                        # Fallback
+                        callback({"file_name": f"Source {source_id}"})
                         
             elif request_type == 'content':
-                # 批量获取内容
+                # Contenu (batch)
                 chunk_ids = batch
                 results = self._batch_get_content(chunk_ids)
                 
-                # 处理回调
+                # Callbacks
                 for i, callback in enumerate(callbacks):
                     chunk_id = chunk_ids[i]
                     if chunk_id in results:
@@ -692,19 +713,19 @@ class ApiBatchProcessor:
                     else:
                         callback(None)
                         
-            # 可以添加其他批处理类型...
+            # Ajouter d'autres types si besoin...
             
         except Exception as e:
-            print(f"执行批量请求错误({request_type}): {e}")
-            # 出错时单独执行每个请求
+            print(f"Erreur exécution batch ({request_type}): {e}")
+            # Fallback : exécuter en single
             for i, request in enumerate(batch):
                 try:
                     self._execute_single(request_type, request, callbacks[i])
                 except Exception as single_err:
-                    print(f"单个请求错误({request_type}): {single_err}")
+                    print(f"Erreur exécution single ({request_type}): {single_err}")
     
     def _execute_single(self, request_type, request, callback):
-        """执行单个请求"""
+        """Exécuter une requête single."""
         try:
             if request_type == 'source_info':
                 result = get_source_file_info(request)
@@ -712,13 +733,13 @@ class ApiBatchProcessor:
             elif request_type == 'content':
                 result = get_source_content(request)
                 callback(result)
-            # 可以添加其他请求类型...
+            # Ajouter d'autres types si besoin...
         except Exception as e:
-            print(f"执行单个请求错误({request_type}): {e}")
+            print(f"Erreur exécution single ({request_type}): {e}")
             callback(None)
     
     def _batch_get_source_info(self, source_ids):
-        """批量获取源信息"""
+        """Récupérer les infos source en batch."""
         try:
             response = requests.post(
                 f"{API_URL}/source_info_batch",
@@ -727,11 +748,11 @@ class ApiBatchProcessor:
             )
             return response.json()
         except requests.exceptions.RequestException as e:
-            print(f"批量获取源信息错误: {e}")
+            print(f"Erreur batch source_info: {e}")
             return {}
     
     def _batch_get_content(self, chunk_ids):
-        """批量获取内容"""
+        """Récupérer le contenu en batch."""
         try:
             response = requests.post(
                 f"{API_URL}/content_batch",
@@ -740,35 +761,35 @@ class ApiBatchProcessor:
             )
             return response.json()
         except requests.exceptions.RequestException as e:
-            print(f"批量获取内容错误: {e}")
+            print(f"Erreur batch content: {e}")
             return {}
     
     def shutdown(self):
-        """关闭批处理器"""
+        """Arrêter le batcher."""
         self.running = False
-        # 等待所有线程完成
+        # Attendre les threads
         for thread in self.threads.values():
             if thread.is_alive():
                 thread.join(timeout=1.0)
 
-# 初始化批处理器
+# Initialiser le batcher
 def get_batch_processor():
     if 'api_batch_processor' not in st.session_state:
         st.session_state.api_batch_processor = ApiBatchProcessor()
     return st.session_state.api_batch_processor
 
-# 使用批处理器的API函数示例
+# Exemples d'utilisation
 def get_source_info_async(source_id, callback):
-    """异步获取源信息，使用批处理器"""
+    """Récupérer les infos source en async via le batcher."""
     processor = get_batch_processor()
     processor.add_request('source_info', source_id, callback)
 
 def get_content_async(chunk_id, callback):
-    """异步获取内容，使用批处理器"""
+    """Récupérer le contenu en async via le batcher."""
     processor = get_batch_processor()
     processor.add_request('content', chunk_id, callback)
 
-# 在应用退出时关闭批处理器
+# Arrêter le batcher à la fermeture de l'application
 def shutdown_batch_processor():
     if 'api_batch_processor' in st.session_state:
         st.session_state.api_batch_processor.shutdown()

@@ -11,11 +11,15 @@ class ChatRequest(BaseModel):
     agent_type: str = "naive_rag_agent"
     use_deeper_tool: Optional[bool] = True
     show_thinking: Optional[bool] = False
+    # 为性能测试提供：跳过缓存命中/读写，强制执行检索+生成
+    disable_cache: bool = False
 
 
 class ChatResponse(BaseModel):
     """聊天响应模型"""
     answer: str
+    # 服务端测量的“纯检索+生成耗时”（毫秒），不包含网络/API传输开销
+    latency_ms: Optional[float] = None
     execution_log: Optional[List[Dict]] = None
     kg_data: Optional[Dict] = None
     reference: Optional[Dict] = None

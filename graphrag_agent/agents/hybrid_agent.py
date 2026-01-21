@@ -72,6 +72,7 @@ class HybridAgent(BaseAgent):
     def _generate_node(self, state):
         """生成回答节点逻辑"""
         messages = state["messages"]
+        disable_cache = state.get("configurable", {}).get("disable_cache", False)
         
         # 安全地获取问题内容
         try:
@@ -85,26 +86,34 @@ class HybridAgent(BaseAgent):
         except Exception:
             docs = "无法获取检索结果"
 
-        # 首先尝试全局缓存
-        global_result = self.global_cache_manager.get(question)
-        if global_result:
-            self._log_execution("generate", 
-                            {"question": question, "docs_length": len(docs)}, 
-                            "全局缓存命中")
-            return {"messages": [AIMessage(content=global_result)]}
+        if not disable_cache:
+            # 首先尝试全局缓存
+            global_result = self.global_cache_manager.get(question)
+            # CacheManager 可能返回任意类型（尤其开启向量相似匹配时），
+            # 生成节点只接受 str；否则会触发 AIMessage 的 pydantic 校验错误。
+            if isinstance(global_result, str) and global_result:
+                self._log_execution(
+                    "generate",
+                    {"question": question, "docs_length": len(docs)},
+                    "全局缓存命中",
+                )
+                return {"messages": [AIMessage(content=global_result)]}
 
         # 获取当前会话ID，用于上下文感知缓存
         thread_id = state.get("configurable", {}).get("thread_id", "default")
             
-        # 然后检查会话缓存
-        cached_result = self.cache_manager.get(question, thread_id=thread_id)
-        if cached_result:
-            self._log_execution("generate", 
-                            {"question": question, "docs_length": len(docs)}, 
-                            "会话缓存命中")
-            # 将命中内容同步到全局缓存
-            self.global_cache_manager.set(question, cached_result)
-            return {"messages": [AIMessage(content=cached_result)]}
+        if not disable_cache:
+            # 然后检查会话缓存
+            cached_result = self.cache_manager.get(question, thread_id=thread_id)
+            if isinstance(cached_result, str) and cached_result:
+                self._log_execution(
+                    "generate",
+                    {"question": question, "docs_length": len(docs)},
+                    "会话缓存命中",
+                )
+                # 将命中内容同步到全局缓存
+                self.global_cache_manager.set(question, cached_result)
+                return {"messages": [AIMessage(content=cached_result)]}
 
         prompt = ChatPromptTemplate.from_messages([
             ("system", LC_SYSTEM_PROMPT),
@@ -120,10 +129,8 @@ class HybridAgent(BaseAgent):
             })
             
             # 缓存结果 - 同时更新会话缓存和全局缓存
-            if response and len(response) > 10:
-                # 更新会话缓存
+            if (not disable_cache) and response and len(response) > 10:
                 self.cache_manager.set(question, response, thread_id=thread_id)
-                # 更新全局缓存
                 self.global_cache_manager.set(question, response)
             
             self._log_execution("generate", 

@@ -1,0 +1,56 @@
+# Schéma du graphe de connaissances (à modifier ici pour aligner le projet sur votre dataset)
+#
+# Notes :
+# - ce fichier est chargé automatiquement par `graphrag_agent/config/settings.py`
+# - vous pouvez aussi pointer `KG_SCHEMA_PATH` vers un autre fichier .yaml/.yml/.json
+# - `relationship_types` : la dernière catégorie doit idéalement être le repli "AUTRE"
+#
+# Version actuelle : alignée sur les 13 PDF du dossier `files/`
+# (BNP Paribas / BNP Paribas Cardif : IPID / Notice / CGV / exemples d'indemnisation / supports PER).
+
+kb_name: "Documents produits d’assurance (BNP Paribas Cardif)"
+theme: "Produits d’assurance BNP Paribas Cardif (IPID / Notice / CGV / exemples d’indemnisation / PER)"
+
+# Types d'entités (idéalement 8~15 ; trop de types réduit la stabilité d'extraction)
+entity_types:
+  - "PRODUIT_ASSURANCE"
+  - "COMPAGNIE"
+  - "DOCUMENT"
+  - "GARANTIE_RISQUE"
+  - "EXCLUSION"
+  - "PRESTATION"
+  - "CONDITION_LIMITE"
+  - "ROLE"
+  - "FRAIS_METRIQUE"
+  - "AUTRE"
+
+# Types de relations (verbes / verbes+complément ; dernière catégorie = repli "AUTRE")
+relationship_types:
+  - "FOURNI_PAR"
+  - "S_APPLIQUE_A"
+  - "COUVRE"
+  - "OPTIONNEL"
+  - "EXCLUT"
+  - "DECLENCHE"
+  - "INDEMNISE"
+  - "LIMITE"
+  - "DEFINIT"
+  - "CONTACTER"
+  - "REFERENCE"
+  - "AUTRE"
+
+# Exemples de questions (idéalement inclure les noms de produits / sigles pour faciliter le matching)
+examples:
+  - "Solution Prévoyance : quelles garanties sont systématiques et lesquelles sont optionnelles ?"
+  - "Que signifient PTIA / ITT / IPT / IPP et quelles prestations sont prévues ?"
+  - "Cardif Libertés Emprunteur : comment s’applique la garantie décès (capital restant dû / loyers) ?"
+  - "Quelles sont les exclusions fréquentes (ce qui n’est pas assuré) ?"
+  - "Comment déclarer un sinistre et quels sont les contacts ?"
+  - "Cardif Garantie Couverture Entreprise : couverture Personne-clé / Associés, plafonds et conditions ?"
+  - "CARDIF ELITE RETRAITE : quels frais (contrat / actif) et quelles caractéristiques des unités de compte ?"
+
+# Optionnel : descriptions utilisées par certains agents/outils de recherche
+lc_description: "Pour des questions de détail : garanties, exclusions, calcul des prestations, plafonds/durées, modalités de déclaration de sinistre et contacts. Adapté à « est-ce couvert ? », « comment est-on indemnisé ? », « quel plafond ? », « quelles conditions ? »."
+gl_description: "Pour des questions de synthèse : comparer des produits (couverture, exclusions, options, publics visés) et produire une analyse structurée. Adapté à « différences entre produits », « à qui cela convient », « panorama des risques couverts »."
+naive_description: "Recherche basique : renvoie directement les extraits les plus pertinents du corpus pour localiser rapidement les clauses."
+

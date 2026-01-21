@@ -20,8 +20,14 @@ def extract_references_from_answer(answer: str) -> Dict[str, Any]:
         "reports": []
     }
     
-    # 如果没有回答或引用数据部分，直接返回空结果
-    if not answer or "引用数据" not in answer:
+    # 如果没有回答，直接返回空结果
+    #
+    # IMPORTANT (FR alignment):
+    # 旧逻辑要求回答中包含“引用数据”才解析引用，这与项目实际输出格式不一致：
+    # - QA prompts 使用法语标题 `### Données citées`
+    # - 引用块可能仅以 `{'data': ...}` 形式出现在末尾
+    # 因此这里不做硬编码字符串判断，统一进入解析流程（解析失败会返回空结果）。
+    if not answer:
         return result
     
     try:
@@ -105,6 +111,11 @@ def extract_reference_section(answer: str) -> str:
     """提取回答中的引用数据部分"""
     # 尝试多种引用数据标记格式
     patterns = [
+        # French (project-aligned)
+        r'#{1,4}\s*Données citées[\s\S]*?(\{[\s\S]*?\})\s*$',  # ### Données citées {...}
+        r'#{1,4}\s*Donnees citees[\s\S]*?(\{[\s\S]*?\})\s*$',  # ASCII fallback
+        r'Données citées[：:]\s*(\{[\s\S]*?\})\s*$',           # Données citées: {...}
+        r'Donnees citees[：:]\s*(\{[\s\S]*?\})\s*$',           # ASCII fallback
         r'#{1,4}\s*引用数据[\s\S]*?(\{[\s\S]*?\})\s*$',  # #### 引用数据 {...}
         r'引用数据[：:]\s*(\{[\s\S]*?\})\s*$',           # 引用数据: {...}
         r'<引用数据>\s*(\{[\s\S]*?\})\s*</引用数据>',    # <引用数据> {...} </引用数据>

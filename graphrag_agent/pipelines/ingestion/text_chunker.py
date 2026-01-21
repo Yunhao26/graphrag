@@ -1,28 +1,42 @@
-import hanlp
 import re
 from typing import List, Tuple
 
 from graphrag_agent.config.settings import CHUNK_SIZE, OVERLAP, MAX_TEXT_LENGTH
 
+try:
+    import hanlp  # type: ignore
+except Exception:  # pragma: no cover - optional at runtime
+    hanlp = None
+
+
+def _is_cjk_heavy(text: str, threshold: float = 0.15) -> bool:
+    """Heuristique : détecte si le texte est majoritairement en CJK (ZH/JA/KO)."""
+    if not text:
+        return False
+    cjk = len(re.findall(r"[\u4e00-\u9fff]", text))
+    return (cjk / max(len(text), 1)) >= threshold
+
+
 class ChineseTextChunker:
-    """中文文本分块器，将长文本分割成带有重叠的文本块"""
+    """Chunker texte : segmentation en blocs avec chevauchement (ZH + FR/EN)."""
     
     def __init__(self, chunk_size: int = CHUNK_SIZE, overlap: int = OVERLAP, max_text_length: int = MAX_TEXT_LENGTH):
         """
-        初始化分块器
+        Initialise le chunker
         
         Args:
-            chunk_size: 每个文本块的目标大小（tokens数量）
-            overlap: 相邻文本块的重叠大小（tokens数量）
-            max_text_length: HanLP处理的最大文本长度，超过此长度将进行预分割
+            chunk_size: taille cible d'un bloc (nombre de tokens)
+            overlap: chevauchement entre blocs (nombre de tokens)
+            max_text_length: longueur max pour HanLP ; au-delà, pré-segmentation
         """
         if chunk_size <= overlap:
-            raise ValueError("chunk_size必须大于overlap")
+            raise ValueError("chunk_size doit être strictement supérieur à overlap")
             
         self.chunk_size = chunk_size
         self.overlap = overlap
         self.max_text_length = max_text_length
-        self.tokenizer = hanlp.load(hanlp.pretrained.tok.COARSE_ELECTRA_SMALL_ZH)
+        # Lazy-load tokenizer: uniquement si on détecte du chinois (sinon inutile et coûteux)
+        self.tokenizer = None
         
     def process_files(self, file_contents: List[Tuple[str, str]]) -> List[Tuple[str, str, List[List[str]]]]:
         """
@@ -164,20 +178,37 @@ class ChineseTextChunker:
     
     def _safe_tokenize(self, text: str) -> List[str]:
         """
-        安全的分词方法，处理可能的异常
+        Tokenisation robuste (ZH avec HanLP, sinon tokenisation regex simple)
         
         Args:
-            text: 要分词的文本
+            text: texte à tokeniser
             
         Returns:
-            分词结果列表
+            liste de tokens
         """
         try:
-            # 检查文本长度
+            if not text:
+                return []
+
+            # FR/EN (et plus généralement non-CJK) : tokenisation légère, sans HanLP.
+            if not _is_cjk_heavy(text):
+                # mots (avec accents/apostrophes) + ponctuation comme tokens séparés
+                tokens = re.findall(
+                    r"[A-Za-zÀ-ÖØ-öø-ÿ0-9]+(?:['’_-][A-Za-zÀ-ÖØ-öø-ÿ0-9]+)*|[^\s]",
+                    text,
+                )
+                return tokens if tokens else []
+
+            # ZH: utiliser HanLP si possible
             if len(text) > self.max_text_length:
                 return list(text)
-            
-            tokens = self.tokenizer(text)
+
+            if self.tokenizer is None:
+                if hanlp is None:
+                    return list(text)
+                self.tokenizer = hanlp.load(hanlp.pretrained.tok.COARSE_ELECTRA_SMALL_ZH)
+
+            tokens = self.tokenizer(text)  # type: ignore[misc]
             return tokens if tokens else []
         except Exception:
             return list(text)
@@ -266,8 +297,8 @@ class ChineseTextChunker:
         return chunks
     
     def _is_sentence_end(self, token: str) -> bool:
-        """判断token是否为句子结束符"""
-        return token in ['。', '！', '？']
+        """Détermine si un token correspond à une fin de phrase."""
+        return token in {"。", "！", "？", ".", "!", "?"}
     
     def _find_next_sentence_end(self, tokens: List[str], start_pos: int) -> int:
         """从指定位置向后查找句子结束位置"""

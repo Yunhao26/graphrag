@@ -28,7 +28,8 @@ async def chat(request: ChatRequest):
         debug=request.debug,
         agent_type=request.agent_type,
         use_deeper_tool=request.use_deeper_tool,
-        show_thinking=request.show_thinking
+        show_thinking=request.show_thinking,
+        disable_cache=request.disable_cache,
     )
     
     if request.debug and "execution_log" in result:

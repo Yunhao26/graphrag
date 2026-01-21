@@ -22,109 +22,160 @@ from graphrag_agent.config.prompts import (
     COUNTERFACTUAL_COMPARISON_PROMPT,
 )
 
+# region agent log
+def _dbg(hypothesisId: str, location: str, message: str, data: Dict[str, Any]) -> None:
+    try:
+        with open(r"c:\Users\ZHOU\graph-rag-agent\.cursor\debug.log", "a", encoding="utf-8") as f:
+            f.write(
+                json.dumps(
+                    {
+                        "sessionId": "debug-session",
+                        "runId": "pre-fix",
+                        "hypothesisId": hypothesisId,
+                        "location": location,
+                        "message": message,
+                        "data": data,
+                        "timestamp": int(time.time() * 1000),
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+    except Exception:
+        pass
+
+
+def _has_zh(s: Any) -> bool:
+    try:
+        return bool(re.search(r"[\u4e00-\u9fff]", str(s)))
+    except Exception:
+        return False
+# endregion
+
 
 class ThinkingEngine:
     """
-    思考引擎类：负责管理多轮迭代的思考过程
-    提供思考历史管理和转换功能
+    Moteur de réflexion : gère un processus de raisonnement itératif (multi-étapes)
+    et maintient l'historique/les branches de raisonnement.
     """
     
     def __init__(self, llm):
         """
-        初始化思考引擎
+        Initialiser le moteur de réflexion.
         
-        参数:
-            llm: 大语言模型实例，用于生成思考内容
+        Args:
+            llm: instance LLM utilisée pour générer le contenu de réflexion
         """
         self.llm = llm
         self.all_reasoning_steps = []
         self.msg_history = []
         self.executed_search_queries = []
-        self.hypotheses = []       # 存储假设
-        self.verification_chain = [] # 验证步骤
-        self.reasoning_tree = {}   # 推理树结构
-        self.current_branch = "main" # 当前推理分支
+        self.hypotheses = []  # hypothèses
+        self.verification_chain = []  # étapes de vérification
+        self.reasoning_tree = {}  # arbre de raisonnement
+        self.current_branch = "main"  # branche courante
     
     def initialize_with_query(self, query: str):
-        """使用初始查询初始化思考历史"""
+        """Initialiser l'historique avec la requête."""
+        _dbg(
+            "DR-H1",
+            "thinking.py:initialize_with_query",
+            "init msg_history seed",
+            {"query_len": len(query or ""), "seed_has_zh": _has_zh(f'Question:\"{query}\"')},
+        )
         self.all_reasoning_steps = []
-        self.msg_history = [{"role": "user", "content": f'问题:"{query}"\n'}]
+        self.msg_history = [{"role": "user", "content": f'Question:"{query}"\n'}]
         self.executed_search_queries = []
         self.hypotheses = []
         self.verification_chain = []
-        self.reasoning_tree = {"main": []} # 初始化主分支
+        self.reasoning_tree = {"main": []}  # branche principale
         self.current_branch = "main"
     
     def generate_initial_thinking(self):
-        """生成初步思考过程"""
+        """Générer une première étape de réflexion."""
         prompt = INITIAL_THINKING_PROMPT
+        _dbg(
+            "DR-H2",
+            "thinking.py:generate_initial_thinking",
+            "about to invoke llm for initial thinking",
+            {
+                "prompt_has_zh": _has_zh(prompt),
+                "user_has_zh": _has_zh(self.msg_history[0]["content"]) if self.msg_history else None,
+            },
+        )
         response = self.llm.invoke([
             {"role": "system", "content": prompt},
             {"role": "user", "content": self.msg_history[0]["content"]}
         ])
         
         content = response.content if hasattr(response, 'content') else str(response)
+        _dbg(
+            "DR-H3",
+            "thinking.py:generate_initial_thinking",
+            "llm returned initial thinking",
+            {"out_has_zh": _has_zh(content), "out_len": len(content or "")},
+        )
         self.add_reasoning_step(content)
         
         return content
     
     def generate_hypotheses(self, initial_thinking):
         """
-        生成多个可能的假设
+        Générer plusieurs hypothèses plausibles.
         
-        参数:
-            initial_thinking: 初步思考内容
+        Args:
+            initial_thinking: contenu de réflexion initial
             
-        返回:
-            List[Dict]: 假设列表
+        Returns:
+            List[Dict]: liste d'hypothèses
         """
         prompt = HYPOTHESIS_GENERATION_PROMPT.format(initial_thinking=initial_thinking)
         
         response = self.llm.invoke(prompt)
         content = response.content if hasattr(response, 'content') else str(response)
         
-        # 解析假设
+        # Parsing des hypothèses
         try:            
-            # 寻找JSON部分
+            # Extraire la partie JSON
             json_match = re.search(r'\[.*\]', content, re.DOTALL)
             if json_match:
                 hypotheses = json.loads(json_match.group(0))
                 self.hypotheses = hypotheses
                 
-                # 添加假设到推理步骤
-                hypothesis_step = "生成的假设：\n"
+                # Ajouter les hypothèses à l'historique de raisonnement
+                hypothesis_step = "Hypothèses générées :\n"
                 for i, hyp in enumerate(hypotheses):
-                    hypothesis_step += f"假设 {i+1}: {hyp['hypothesis']}\n"
-                    hypothesis_step += f"理由: {hyp['reasoning']}\n\n"
+                    hypothesis_step += f"Hypothèse {i+1} : {hyp['hypothesis']}\n"
+                    hypothesis_step += f"Raison : {hyp['reasoning']}\n\n"
                 
                 self.add_reasoning_step(hypothesis_step)
                 return hypotheses
             else:
-                # 使用正则表达式提取假设
+                # Fallback : extraction via regex
                 return self._extract_hypotheses_fallback(content)
         except Exception as e:
-            print(f"解析假设失败: {e}")
+            print(f"Échec de parsing des hypothèses : {e}")
             return self._extract_hypotheses_fallback(content)
     
     def _extract_hypotheses_fallback(self, content):
         """
-        当JSON解析失败时，使用正则表达式提取假设
+        Fallback : lorsque le parsing JSON échoue, extraire des hypothèses via regex.
         
-        参数:
-            content: 包含假设的文本
+        Args:
+            content: texte contenant des hypothèses
             
-        返回:
-            List[Dict]: 假设列表
+        Returns:
+            List[Dict]: liste d'hypothèses
         """        
         hypotheses = []
         
-        # 查找假设模式
-        hypothesis_pattern = re.compile(r'假设\s*\d+[:：]?\s*(.*?)(?=假设\s*\d+[:：]?|$)', re.DOTALL)
+        # Chercher un format du type "Hypothèse 1: ... Raison: ..."
+        hypothesis_pattern = re.compile(r"Hypoth[eè]se\s*\d+[:：]?\s*(.*?)(?=Hypoth[eè]se\s*\d+[:：]?|$)", re.DOTALL)
         matches = hypothesis_pattern.findall(content)
         
         for i, match in enumerate(matches):
-            # 尝试分离假设和理由
-            parts = re.split(r'理由[:：]', match, 1)
+            # Séparer hypothèse et raison si possible
+            parts = re.split(r"Raison[:：]", match, 1)
             
             if len(parts) == 2:
                 hypothesis, reasoning = parts
@@ -137,21 +188,21 @@ class ThinkingEngine:
                 "reasoning": reasoning.strip()
             })
         
-        # 如果没有找到假设，创建一个默认假设
+        # Si aucune hypothèse n'est détectée, créer une hypothèse par défaut
         if not hypotheses:
             hypotheses = [{
-                "hypothesis": "问题可能需要更多背景信息",
-                "reasoning": "初步思考中没有明确的答案方向"
+                "hypothesis": "La question nécessite probablement davantage de contexte.",
+                "reasoning": "L'analyse initiale ne permet pas de dégager une direction claire."
             }]
             
-        # 添加假设到思考引擎状态
+        # Mettre à jour l'état du moteur
         self.hypotheses = hypotheses
         
-        # 添加假设到推理步骤
-        hypothesis_step = "生成的假设：\n"
+        # Ajouter au journal de raisonnement
+        hypothesis_step = "Hypothèses générées :\n"
         for i, hyp in enumerate(hypotheses):
-            hypothesis_step += f"假设 {i+1}: {hyp['hypothesis']}\n"
-            hypothesis_step += f"理由: {hyp['reasoning']}\n\n"
+            hypothesis_step += f"Hypothèse {i+1} : {hyp['hypothesis']}\n"
+            hypothesis_step += f"Raison : {hyp['reasoning']}\n\n"
         
         self.add_reasoning_step(hypothesis_step)
         
@@ -159,13 +210,13 @@ class ThinkingEngine:
     
     def verify_hypothesis(self, hypothesis):
         """
-        验证假设
+        Vérifier une hypothèse.
         
-        参数:
-            hypothesis: 要验证的假设
+        Args:
+            hypothesis: hypothèse à vérifier
             
-        返回:
-            Dict: 验证结果
+        Returns:
+            Dict: résultat de vérification
         """
         prompt = HYPOTHESIS_VERIFICATION_PROMPT.format(
             hypothesis_text=hypothesis["hypothesis"],
@@ -175,39 +226,39 @@ class ThinkingEngine:
         response = self.llm.invoke(prompt)
         verification = response.content if hasattr(response, 'content') else str(response)
         
-        # 创建验证结果
+        # Construire le résultat de vérification
         verification_result = {
             "hypothesis": hypothesis['hypothesis'],
             "verification": verification,
             "status": self._assess_verification_status(verification)
         }
         
-        # 添加到验证链
+        # Ajouter à la chaîne de vérification
         self.verification_chain.append(verification_result)
         
-        # 添加到推理步骤
-        self.add_reasoning_step(f"验证假设: {hypothesis['hypothesis']}\n\n{verification}")
+        # Ajouter au journal de raisonnement
+        self.add_reasoning_step(f"Vérification de l'hypothèse : {hypothesis['hypothesis']}\n\n{verification}")
         
         return verification_result
     
     def _assess_verification_status(self, verification):
         """
-        评估验证状态
+        Évaluer le statut de vérification.
         
-        参数:
-            verification: 验证文本
+        Args:
+            verification: texte de vérification
             
-        返回:
-            str: 验证状态 (supported/rejected/uncertain)
+        Returns:
+            str: statut (supported/rejected/uncertain)
         """
-        # 分析验证文本，确定假设状态
+        # Analyser le texte pour déterminer le statut
         prompt = VERIFICATION_STATUS_PROMPT.format(verification=verification)
         
         try:
             response = self.llm.invoke(prompt)
             status = response.content if hasattr(response, 'content') else str(response)
             
-            # 清理并标准化状态
+            # Nettoyer et normaliser le statut
             status = status.strip().lower()
             
             if "support" in status:
@@ -217,43 +268,43 @@ class ThinkingEngine:
             else:
                 return "uncertain"
         except:
-            # 默认不确定
+            # Par défaut : incertain
             return "uncertain"
     
     def think_deeper(self, query, context=None):
         """
-        启动深度思考模式
+        Démarrer le mode de réflexion approfondie.
         
-        参数:
-            query: 用户问题
-            context: 上下文信息
+        Args:
+            query: question utilisateur
+            context: contexte optionnel
             
-        返回:
-            str: 深度思考结果
+        Returns:
+            str: résultat de réflexion approfondie
         """
-        # 初始化思考历史
+        # Initialiser l'historique
         self.initialize_with_query(query)
         
-        # 添加上下文信息（如果有）
+        # Ajouter le contexte (si fourni)
         if context:
-            self.add_reasoning_step(f"考虑以下背景信息：\n{context}")
+            self.add_reasoning_step(f"Considérez le contexte suivant :\n{context}")
         
-        # 生成初步思考
+        # Générer une réflexion initiale
         initial_thinking = self.generate_initial_thinking()
         
-        # 提出假设
+        # Générer des hypothèses
         hypotheses = self.generate_hypotheses(initial_thinking)
         
-        # 对每个假设进行验证
+        # Vérifier chaque hypothèse
         verifications = []
         for hypothesis in hypotheses:
             verification = self.verify_hypothesis(hypothesis)
             verifications.append(verification)
             
-        # 基于验证结果更新思考
+        # Mettre à jour le raisonnement en fonction des vérifications
         updated_thinking = self.update_thinking_based_on_verification(verifications)
         
-        # 整合所有思考过程
+        # Intégrer l'ensemble du processus de réflexion
         final_thinking = self.integrate_thinking_process(
             initial_thinking,
             hypotheses,
@@ -265,16 +316,16 @@ class ThinkingEngine:
 
     def update_thinking_based_on_verification(self, verifications):
         """
-        基于验证结果更新思考
+        Mettre à jour le raisonnement à partir des résultats de vérification.
         
-        参数:
-            verifications: 验证结果列表
+        Args:
+            verifications: liste des résultats de vérification
             
-        返回:
-            str: 更新后的思考
+        Returns:
+            str: raisonnement mis à jour
         """
-        # 汇总验证结果
-        verification_summary = "验证结果汇总:\n"
+        # Synthèse des vérifications
+        verification_summary = "Synthèse des vérifications :\n"
         
         supported = []
         rejected = []
@@ -288,22 +339,22 @@ class ThinkingEngine:
             else:
                 uncertain.append(v["hypothesis"])
                 
-        verification_summary += f"- 被支持的假设: {len(supported)}\n"
+        verification_summary += f"- Hypothèses supportées : {len(supported)}\n"
         if supported:
             verification_summary += "  " + "\n  ".join(supported) + "\n"
             
-        verification_summary += f"- 被拒绝的假设: {len(rejected)}\n"
+        verification_summary += f"- Hypothèses rejetées : {len(rejected)}\n"
         if rejected:
             verification_summary += "  " + "\n  ".join(rejected) + "\n"
             
-        verification_summary += f"- 不确定的假设: {len(uncertain)}\n"
+        verification_summary += f"- Hypothèses incertaines : {len(uncertain)}\n"
         if uncertain:
             verification_summary += "  " + "\n  ".join(uncertain) + "\n"
         
-        # 添加汇总到推理步骤
+        # Ajouter la synthèse au journal
         self.add_reasoning_step(verification_summary)
         
-        # 基于验证结果更新思考
+        # Générer une version mise à jour via LLM
         prompt = UPDATE_THINKING_PROMPT.format(
             verification_summary=verification_summary
         )
@@ -311,61 +362,61 @@ class ThinkingEngine:
         response = self.llm.invoke(prompt)
         updated_thinking = response.content if hasattr(response, 'content') else str(response)
         
-        # 添加到推理步骤
-        self.add_reasoning_step(f"更新后的思考:\n\n{updated_thinking}")
+        # Ajouter au journal
+        self.add_reasoning_step(f"Raisonnement mis à jour :\n\n{updated_thinking}")
         
         return updated_thinking
     
     def integrate_thinking_process(self, initial_thinking, hypotheses, verifications, updated_thinking):
         """
-        整合所有思考过程
+        Intégrer toutes les étapes de réflexion.
         
-        参数:
-            initial_thinking: 初步思考
-            hypotheses: 假设列表
-            verifications: 验证结果
-            updated_thinking: 更新后的思考
+        Args:
+            initial_thinking: réflexion initiale
+            hypotheses: liste d'hypothèses
+            verifications: résultats de vérification
+            updated_thinking: raisonnement mis à jour
             
-        返回:
-            str: 整合后的思考过程
+        Returns:
+            str: processus de réflexion intégré
         """
-        # 构建完整的思考过程
-        integrated_thinking = "# 思考过程\n\n"
-        integrated_thinking += "## 初步分析\n\n"
+        # Construire un document de réflexion complet
+        integrated_thinking = "# Processus de réflexion\n\n"
+        integrated_thinking += "## Analyse initiale\n\n"
         integrated_thinking += initial_thinking + "\n\n"
         
-        integrated_thinking += "## 假设生成\n\n"
+        integrated_thinking += "## Génération d'hypothèses\n\n"
         for i, hyp in enumerate(hypotheses):
-            integrated_thinking += f"### 假设 {i+1}: {hyp['hypothesis']}\n"
+            integrated_thinking += f"### Hypothèse {i+1} : {hyp['hypothesis']}\n"
             integrated_thinking += f"{hyp['reasoning']}\n\n"
         
-        integrated_thinking += "## 假设验证\n\n"
+        integrated_thinking += "## Vérification des hypothèses\n\n"
         for i, ver in enumerate(verifications):
             status_map = {
-                "supported": "✅ 支持",
-                "rejected": "❌ 拒绝", 
-                "uncertain": "❓ 不确定"
+                "supported": "✅ supportée",
+                "rejected": "❌ rejetée",
+                "uncertain": "❓ incertaine",
             }
-            status = status_map.get(ver["status"], "未知")
+            status = status_map.get(ver["status"], "inconnu")
             
-            integrated_thinking += f"### 验证 {i+1}: {ver['hypothesis']} [{status}]\n"
+            integrated_thinking += f"### Vérification {i+1} : {ver['hypothesis']} [{status}]\n"
             integrated_thinking += f"{ver['verification']}\n\n"
         
-        integrated_thinking += "## 最终思考\n\n"
+        integrated_thinking += "## Conclusion\n\n"
         integrated_thinking += updated_thinking
         
         return integrated_thinking
     
     def add_reasoning_step(self, content: str):
         """
-        添加推理步骤
+        Ajouter une étape de raisonnement.
         
-        参数:
-            content: 步骤内容
+        Args:
+            content: contenu de l'étape
         """
         self.all_reasoning_steps.append(content)
         
-        # 更新推理树
+        # Mettre à jour l'arbre de raisonnement
         if self.current_branch not in self.reasoning_tree:
             self.reasoning_tree[self.current_branch] = []
             
@@ -376,64 +427,64 @@ class ThinkingEngine:
     
     def branch_reasoning(self, branch_name: str, base_branch: str = "main"):
         """
-        创建推理分支
+        Créer une branche de raisonnement.
         
-        参数:
-            branch_name: 分支名称
-            base_branch: 基础分支
+        Args:
+            branch_name: nom de la branche
+            base_branch: branche de base
         """
-        # 确保基础分支存在
+        # S'assurer que la branche de base existe
         if base_branch not in self.reasoning_tree:
             base_branch = "main"
             
-        # 创建新分支
+        # Créer une nouvelle branche
         self.reasoning_tree[branch_name] = []
         
-        # 复制基础分支内容
+        # Copier le contenu de la branche de base
         for step in self.reasoning_tree[base_branch]:
             self.reasoning_tree[branch_name].append(step.copy())
             
-        # 切换到新分支
+        # Basculer vers la nouvelle branche
         self.current_branch = branch_name
         
-        # 添加分支创建记录
-        self.add_reasoning_step(f"创建推理分支: {branch_name}，基于: {base_branch}")
+        # Ajouter une trace
+        self.add_reasoning_step(f"Branche créée : {branch_name} (base : {base_branch})")
     
     def switch_branch(self, branch_name: str):
         """
-        切换推理分支
+        Changer de branche de raisonnement.
         
-        参数:
-            branch_name: 分支名称
+        Args:
+            branch_name: nom de la branche
         """
-        # 确保分支存在
+        # S'assurer que la branche existe
         if branch_name not in self.reasoning_tree:
             return False
             
-        # 切换分支
+        # Changer de branche
         self.current_branch = branch_name
         return True
     
     def merge_branches(self, source_branch: str, target_branch: str = "main"):
         """
-        合并推理分支
+        Fusionner des branches de raisonnement.
         
-        参数:
-            source_branch: 源分支
-            target_branch: 目标分支
+        Args:
+            source_branch: branche source
+            target_branch: branche cible
             
-        返回:
-            bool: 是否成功合并
+        Returns:
+            bool: succès de la fusion
         """
-        # 确保分支存在
+        # S'assurer que les branches existent
         if source_branch not in self.reasoning_tree or target_branch not in self.reasoning_tree:
             return False
             
-        # 获取源分支独有的步骤
+        # Récupérer les étapes propres à la branche source
         source_steps = self.reasoning_tree[source_branch]
         target_steps = self.reasoning_tree[target_branch]
         
-        # 找出源分支中独有的步骤
+        # Trouver les étapes uniques de la source
         source_unique_steps = []
         target_step_contents = [step["content"] for step in target_steps]
         
@@ -441,90 +492,92 @@ class ThinkingEngine:
             if step["content"] not in target_step_contents:
                 source_unique_steps.append(step)
         
-        # 将源分支独有步骤添加到目标分支
+        # Ajouter les étapes uniques à la cible
         for step in source_unique_steps:
             self.reasoning_tree[target_branch].append(step.copy())
             
-        # 添加合并记录
+        # Ajouter une trace de fusion
         merged_step = {
-            "content": f"合并分支: {source_branch} → {target_branch}",
+            "content": f"Fusion des branches : {source_branch} → {target_branch}",
             "timestamp": time.time()
         }
         self.reasoning_tree[target_branch].append(merged_step)
         
-        # 切换到目标分支
+        # Basculer vers la branche cible
         self.current_branch = target_branch
         
         return True
     
     def counter_factual_analysis(self, hypothesis: str):
         """
-        执行反事实分析
+        Effectuer une analyse contrefactuelle.
         
-        参数:
-            hypothesis: 假设内容
+        Args:
+            hypothesis: contenu de l'hypothèse
             
-        返回:
-            str: 反事实分析结果
+        Returns:
+            str: résultat de la comparaison contrefactuelle
         """
-        # 创建反事实分支
+        # Créer une branche contrefactuelle
         branch_name = f"counter_factual_{int(time.time())}"
         self.branch_reasoning(branch_name)
         
-        # 添加反事实假设
-        self.add_reasoning_step(f"反事实假设: {hypothesis}")
+        # Ajouter l'hypothèse contrefactuelle
+        self.add_reasoning_step(f"Hypothèse contrefactuelle : {hypothesis}")
         
-        # 基于反事实假设进行推理
+        # Raisonner à partir de l'hypothèse
         prompt = COUNTERFACTUAL_ANALYSIS_PROMPT.format(hypothesis=hypothesis)
         
         response = self.llm.invoke(prompt)
         counter_analysis = response.content if hasattr(response, 'content') else str(response)
         
-        # 添加分析结果
-        self.add_reasoning_step(f"反事实分析结果:\n\n{counter_analysis}")
+        # Ajouter le résultat
+        self.add_reasoning_step(f"Résultat de l'analyse contrefactuelle :\n\n{counter_analysis}")
         
-        # 对比原始推理和反事实推理
+        # Comparer raisonnement original vs contrefactuel
         prompt = COUNTERFACTUAL_COMPARISON_PROMPT.format(hypothesis=hypothesis)
         
         response = self.llm.invoke(prompt)
         comparison = response.content if hasattr(response, 'content') else str(response)
         
-        # 添加比较结果
-        self.add_reasoning_step(f"原始推理与反事实推理对比:\n\n{comparison}")
+        # Ajouter la comparaison
+        self.add_reasoning_step(f"Comparaison (original vs contrefactuel) :\n\n{comparison}")
         
-        # 回到主分支
+        # Revenir à la branche principale
         self.switch_branch("main")
         
-        # 添加反事实分析的总结
-        self.add_reasoning_step(f"反事实分析总结: 如果 {hypothesis}，那么 {self._extract_conclusion(counter_analysis)}")
+        # Ajouter une synthèse
+        self.add_reasoning_step(
+            f"Synthèse contrefactuelle : si {hypothesis}, alors {self._extract_conclusion(counter_analysis)}"
+        )
         
         return comparison
     
     def _extract_conclusion(self, analysis):
         """
-        从分析中提取结论
+        Extraire une conclusion du texte d'analyse.
         
-        参数:
-            analysis: 分析文本
+        Args:
+            analysis: texte d'analyse
             
-        返回:
-            str: 提取的结论
+        Returns:
+            str: conclusion extraite
         """
-        # 查找结论标记
-        conclusion_markers = ["结论", "总结", "因此", "所以", "综上所述"]
+        # Marqueurs typiques de conclusion
+        conclusion_markers = ["Conclusion", "Synthèse", "Donc", "Ainsi", "En résumé"]
         
         for marker in conclusion_markers:
             marker_index = analysis.find(marker)
             if marker_index != -1:
-                # 提取标记后的内容作为结论
+                # Extraire la ligne marquée comme conclusion
                 conclusion = analysis[marker_index:]
-                # 限制长度
+                # Limiter la longueur
                 conclusion = conclusion.split("\n")[0]
                 if len(conclusion) > 100:
                     conclusion = conclusion[:100] + "..."
                 return conclusion
                 
-        # 如果没有找到标记，返回最后一段
+        # Sinon, retourner le dernier paragraphe
         paragraphs = analysis.split("\n\n")
         if paragraphs:
             last_paragraph = paragraphs[-1]
@@ -532,92 +585,92 @@ class ThinkingEngine:
                 last_paragraph = last_paragraph[:100] + "..."
             return last_paragraph
             
-        # 如果分析内容为空，返回默认文本
-        return "无法提取明确结论"
+        # Si vide, retourner un texte par défaut
+        return "Impossible d'extraire une conclusion explicite."
     
     def remove_query_tags(self, text: str) -> str:
         """
-        移除文本中的查询标签
+        Supprimer les balises de requête de recherche du texte.
         
-        参数:
-            text: 包含标签的文本
+        Args:
+            text: texte contenant les balises
             
-        返回:
-            str: 移除标签后的文本
+        Returns:
+            str: texte sans balises
         """
         pattern = re.escape(BEGIN_SEARCH_QUERY) + r"(.*?)" + re.escape(END_SEARCH_QUERY)
         return re.sub(pattern, "", text, flags=re.DOTALL)
     
     def remove_result_tags(self, text: str) -> str:
         """
-        移除文本中的结果标签
+        Supprimer les balises de résultats de recherche du texte.
         
-        参数:
-            text: 包含标签的文本
+        Args:
+            text: texte contenant les balises
             
-        返回:
-            str: 移除标签后的文本
+        Returns:
+            str: texte sans balises
         """
         pattern = re.escape(BEGIN_SEARCH_RESULT) + r"(.*?)" + re.escape(END_SEARCH_RESULT)
         return re.sub(pattern, "", text, flags=re.DOTALL)
     
     def extract_queries(self, text: str) -> List[str]:
         """
-        从文本中提取搜索查询
+        Extraire les requêtes de recherche d'un texte.
         
-        参数:
-            text: 包含查询的文本
+        Args:
+            text: texte contenant des requêtes
             
-        返回:
-            List[str]: 提取的查询列表
+        Returns:
+            List[str]: liste des requêtes extraites
         """
         return extract_between(text, BEGIN_SEARCH_QUERY, END_SEARCH_QUERY)
     
     def generate_next_query(self) -> Dict[str, Any]:
         """
-        生成下一步搜索查询
+        Générer la prochaine requête de recherche.
         
-        返回:
-            Dict: 包含查询和状态信息的字典
+        Returns:
+            Dict: dictionnaire contenant l'état et les requêtes
         """
-        # 使用LLM进行推理分析，获取下一个搜索查询
+        # Utiliser le LLM pour déterminer la prochaine requête
         formatted_messages = [SystemMessage(content=REASON_PROMPT)] + self.msg_history
         
         try:
-            # 调用LLM生成查询
+            # Appeler le LLM pour générer la requête
             msg = self.llm.invoke(formatted_messages)
             query_think = msg.content if hasattr(msg, 'content') else str(msg)
             
-            # 清理响应
+            # Nettoyer la réponse
             query_think = re.sub(r"<think>.*</think>", "", query_think, flags=re.DOTALL)
             if not query_think:
                 return {"status": "empty", "content": None, "queries": []}
                 
-            # 更新思考过程
+            # Mettre à jour le journal de raisonnement
             clean_think = self.remove_query_tags(query_think)
             self.add_reasoning_step(query_think)
             
-            # 从AI响应中提取搜索查询
+            # Extraire les requêtes de recherche depuis la réponse
             queries = self.extract_queries(query_think)
             
-            # 如果没有生成搜索查询，检查是否应该结束
+            # Si aucune requête n'est générée, décider si on doit terminer
             if not queries:
-                # 检查是否包含最终答案标记
-                if "**回答**" in query_think or "足够的信息" in query_think:
+                # Vérifier si le texte indique que la réponse finale est prête
+                if "**Réponse**" in query_think or "informations suffisantes" in query_think:
                     return {
                         "status": "answer_ready", 
                         "content": query_think,
                         "queries": []
                     }
                 
-                # 没有明确结束标志，就继续
+                # Sinon, continuer sans requête
                 return {
                     "status": "no_query", 
                     "content": query_think,
                     "queries": []
                 }
             
-            # 有查询，继续搜索
+            # Des requêtes existent, continuer
             return {
                 "status": "has_query", 
                 "content": query_think,
@@ -625,95 +678,95 @@ class ThinkingEngine:
             }
             
         except Exception as e:
-            error_msg = f"生成查询时出错: {str(e)}\n{traceback.format_exc()}"
+            error_msg = f"Erreur lors de la génération de requête : {str(e)}\n{traceback.format_exc()}"
             logging.error(error_msg)
             return {"status": "error", "error": error_msg, "queries": []}
     
     def add_ai_message(self, content: str):
         """
-        添加AI消息到历史记录
+        Ajouter un message IA à l'historique.
         
-        参数:
-            content: 消息内容
+        Args:
+            content: contenu du message
         """
         self.msg_history.append(AIMessage(content=content))
     
     def add_human_message(self, content: str):
         """
-        添加用户消息到历史记录
+        Ajouter un message utilisateur à l'historique.
         
-        参数:
-            content: 消息内容
+        Args:
+            content: contenu du message
         """
         self.msg_history.append(HumanMessage(content=content))
     
     def update_continue_message(self):
-        """更新最后的消息，请求继续推理"""
+        """Mettre à jour le dernier message pour demander de poursuivre le raisonnement."""
         if len(self.msg_history) > 0:
-            # 检查最后一条消息的类型
+            # Déterminer le type du dernier message
             last_message = self.msg_history[-1]
             
             if isinstance(last_message, dict) and "role" in last_message:
-                # 处理字典类型的消息
+                # Message sous forme dict
                 if last_message["role"] == "assistant":
-                    self.add_human_message("继续基于新信息进行推理分析。\n")
+                    self.add_human_message("Veuillez poursuivre le raisonnement à partir des nouvelles informations.\n")
                 else:
-                    # 更新最后的用户消息
+                    # Mettre à jour le dernier message utilisateur
                     last_content = last_message.get("content", "")
-                    self.msg_history[-1] = {"role": "user", "content": last_content + "\n\n继续基于新信息进行推理分析。\n"}
+                    self.msg_history[-1] = {"role": "user", "content": last_content + "\n\nVeuillez poursuivre le raisonnement à partir des nouvelles informations.\n"}
             else:
-                # 处理对象类型的消息 (如AIMessage, HumanMessage等)
+                # Message objet (AIMessage, HumanMessage, etc.)
                 if hasattr(last_message, "role") and last_message.role == "assistant":
-                    self.add_human_message("继续基于新信息进行推理分析。\n")
+                    self.add_human_message("Veuillez poursuivre le raisonnement à partir des nouvelles informations.\n")
                 elif hasattr(last_message, "content"):
-                    # 更新最后的用户消息
+                    # Mettre à jour le dernier message utilisateur
                     last_content = last_message.content
-                    self.msg_history[-1] = {"role": "user", "content": last_content + "\n\n继续基于新信息进行推理分析。\n"}
+                    self.msg_history[-1] = {"role": "user", "content": last_content + "\n\nVeuillez poursuivre le raisonnement à partir des nouvelles informations.\n"}
         
     def prepare_truncated_reasoning(self) -> str:
         """
-        准备截断的推理历史，保留关键部分以减少token使用
+        Préparer un historique de raisonnement tronqué (conserver l'essentiel pour réduire les tokens).
         
-        返回:
-            str: 截断的推理历史
+        Returns:
+            str: historique tronqué
         """
         all_reasoning_steps = self.all_reasoning_steps
         
         if not all_reasoning_steps:
             return ""
             
-        # 如果步骤少于5个，保留全部
+        # Si <= 5 étapes, garder tout
         if len(all_reasoning_steps) <= 5:
             steps_text = ""
             for i, step in enumerate(all_reasoning_steps):
                 steps_text += f"Step {i + 1}: {step}\n\n"
             return steps_text.strip()
         
-        # 否则，保留第一步、最后4步和包含查询/结果的步骤
+        # Sinon, garder la première, les 4 dernières et celles contenant requêtes/résultats
         important_steps = []
         
-        # 总是包含第一步
+        # Toujours inclure la première
         important_steps.append((0, all_reasoning_steps[0]))
         
-        # 包含最后4步
+        # Inclure les 4 dernières
         for i in range(max(1, len(all_reasoning_steps) - 4), len(all_reasoning_steps)):
             important_steps.append((i, all_reasoning_steps[i]))
         
-        # 包含中间包含搜索查询或结果的步骤
+        # Inclure les étapes intermédiaires contenant requêtes/résultats
         for i in range(1, len(all_reasoning_steps) - 4):
             step = all_reasoning_steps[i]
             if BEGIN_SEARCH_QUERY in step or BEGIN_SEARCH_RESULT in step:
                 important_steps.append((i, step))
         
-        # 按原始顺序排序
+        # Trier selon l'ordre original
         important_steps.sort(key=lambda x: x[0])
         
-        # 格式化结果
+        # Formater le résultat
         truncated = ""
         prev_idx = -1
         
         for idx, step in important_steps:
-            # 如果有间隔，添加省略号
+            # Ajouter une ellipsis si saut
             if idx > prev_idx + 1:
                 truncated += "...\n\n"
             
@@ -724,10 +777,10 @@ class ThinkingEngine:
     
     def get_full_thinking(self) -> str:
         """
-        获取完整的思考过程
+        Obtenir le processus de réflexion complet.
         
-        返回:
-            str: 格式化的思考过程
+        Returns:
+            str: réflexion formatée
         """
         thinking = "<think>\n"
         
@@ -741,21 +794,21 @@ class ThinkingEngine:
     
     def has_executed_query(self, query: str) -> bool:
         """
-        检查是否已经执行过相同的查询
+        Vérifier si une requête identique a déjà été exécutée.
         
-        参数:
-            query: 查询字符串
+        Args:
+            query: chaîne de requête
             
-        返回:
-            bool: 是否已执行过
+        Returns:
+            bool: déjà exécutée ou non
         """
         return query in self.executed_search_queries
     
     def add_executed_query(self, query: str):
         """
-        添加已执行的查询
+        Ajouter une requête exécutée.
         
-        参数:
-            query: 已执行的查询字符串
+        Args:
+            query: chaîne de requête exécutée
         """
         self.executed_search_queries.append(query)

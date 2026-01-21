@@ -281,6 +281,10 @@ class BaseAgent(ABC):
         
         # 使用缓存管理器的快速获取方法，传递相关参数
         result = self.cache_manager.get_fast(query, **cache_params)
+        # Cache 中可能混入非字符串内容（如关键词 dict / 结构化结果）。
+        # 快速路径只允许返回文本答案。
+        if result is not None and not isinstance(result, str):
+            result = None
         duration = time.time() - start_time
         self._log_performance("fast_cache_check", {
             "duration": duration,
@@ -295,7 +299,7 @@ class BaseAgent(ABC):
         
         # 1. 首先尝试全局缓存（跨会话缓存）
         global_result = self.global_cache_manager.get(query)
-        if global_result:
+        if global_result and isinstance(global_result, str):
             print(f"全局缓存命中: {query[:30]}...")
             
             cache_time = time.time() - cache_check_start
@@ -308,7 +312,7 @@ class BaseAgent(ABC):
         
         # 2. 尝试快速路径 - 跳过验证的高质量缓存
         fast_result = self.check_fast_cache(query, thread_id)
-        if fast_result:
+        if fast_result and isinstance(fast_result, str):
             print(f"快速路径缓存命中: {query[:30]}...")
             
             # 将命中的内容同步到全局缓存
@@ -324,7 +328,7 @@ class BaseAgent(ABC):
         
         # 3. 尝试常规缓存路径，但优化验证
         cached_response = self.cache_manager.get(query, skip_validation=True, thread_id=thread_id)
-        if cached_response:
+        if cached_response and isinstance(cached_response, str):
             print(f"常规缓存命中，跳过验证: {query[:30]}...")
             
             # 将命中的内容同步到全局缓存
@@ -347,8 +351,21 @@ class BaseAgent(ABC):
         
         return None
     
-    def ask_with_trace(self, query: str, thread_id: str = "default", recursion_limit: Optional[int] = None) -> Dict:
-        """执行查询并获取带执行轨迹的回答"""
+    def ask_with_trace(
+        self,
+        query: str,
+        thread_id: str = "default",
+        recursion_limit: Optional[int] = None,
+        disable_cache: bool = False,
+    ) -> Dict:
+        """执行查询并获取带执行轨迹的回答
+
+        Args:
+            query: 用户问题
+            thread_id: 会话/线程ID
+            recursion_limit: LangGraph 递归限制
+            disable_cache: 若为 True，则跳过全局/快速/常规缓存，强制执行完整流程。
+        """
         overall_start = time.time()
         self.execution_log = []  # 重置执行日志
         recursion_limit = (
@@ -360,50 +377,52 @@ class BaseAgent(ABC):
         # 确保查询字符串是干净的
         safe_query = query.strip()
         
-        # 首先尝试全局缓存（跨会话缓存）
-        global_cache_start = time.time()
-        global_result = self.global_cache_manager.get(safe_query)
-        global_cache_time = time.time() - global_cache_start
-        
-        if global_result:
-            print(f"全局缓存命中: {safe_query[:30]}... ({global_cache_time:.4f}s)")
+        cache_time = 0.0
+        if not disable_cache:
+            # 首先尝试全局缓存（跨会话缓存）
+            global_cache_start = time.time()
+            global_result = self.global_cache_manager.get(safe_query)
+            global_cache_time = time.time() - global_cache_start
             
-            return {
-                "answer": global_result,
-                "execution_log": [{"node": "global_cache_hit", "timestamp": time.time(), "input": safe_query, "output": "全局缓存命中"}]
-            }
-        
-        # 首先尝试快速路径 - 跳过验证的高质量缓存
-        fast_cache_start = time.time()
-        fast_result = self.check_fast_cache(safe_query, thread_id)
-        fast_cache_time = time.time() - fast_cache_start
-        
-        if fast_result:
-            print(f"快速路径缓存命中: {safe_query[:30]}... ({fast_cache_time:.4f}s)")
+            if global_result and isinstance(global_result, str):
+                print(f"全局缓存命中: {safe_query[:30]}... ({global_cache_time:.4f}s)")
+                
+                return {
+                    "answer": global_result,
+                    "execution_log": [{"node": "global_cache_hit", "timestamp": time.time(), "input": safe_query, "output": "全局缓存命中"}]
+                }
             
-            # 将命中的内容同步到全局缓存
-            self.global_cache_manager.set(safe_query, fast_result)
+            # 首先尝试快速路径 - 跳过验证的高质量缓存
+            fast_cache_start = time.time()
+            fast_result = self.check_fast_cache(safe_query, thread_id)
+            fast_cache_time = time.time() - fast_cache_start
             
-            return {
-                "answer": fast_result,
-                "execution_log": [{"node": "fast_cache_hit", "timestamp": time.time(), "input": safe_query, "output": "高质量缓存命中"}]
-            }
-        
-        # 尝试常规缓存路径
-        cache_start = time.time()
-        cached_response = self.cache_manager.get(safe_query, thread_id=thread_id)
-        cache_time = time.time() - cache_start
-        
-        if cached_response:
-            print(f"完整问答缓存命中: {safe_query[:30]}... ({cache_time:.4f}s)")
+            if fast_result and isinstance(fast_result, str):
+                print(f"快速路径缓存命中: {safe_query[:30]}... ({fast_cache_time:.4f}s)")
+                
+                # 将命中的内容同步到全局缓存
+                self.global_cache_manager.set(safe_query, fast_result)
+                
+                return {
+                    "answer": fast_result,
+                    "execution_log": [{"node": "fast_cache_hit", "timestamp": time.time(), "input": safe_query, "output": "高质量缓存命中"}]
+                }
             
-            # 将命中的内容同步到全局缓存
-            self.global_cache_manager.set(safe_query, cached_response)
+            # 尝试常规缓存路径
+            cache_start = time.time()
+            cached_response = self.cache_manager.get(safe_query, thread_id=thread_id)
+            cache_time = time.time() - cache_start
             
-            return {
-                "answer": cached_response,
-                "execution_log": [{"node": "cache_hit", "timestamp": time.time(), "input": safe_query, "output": "常规缓存命中"}]
-            }
+            if cached_response and isinstance(cached_response, str):
+                print(f"完整问答缓存命中: {safe_query[:30]}... ({cache_time:.4f}s)")
+                
+                # 将命中的内容同步到全局缓存
+                self.global_cache_manager.set(safe_query, cached_response)
+                
+                return {
+                    "answer": cached_response,
+                    "execution_log": [{"node": "cache_hit", "timestamp": time.time(), "input": safe_query, "output": "常规缓存命中"}]
+                }
         
         # 未命中缓存，执行标准流程
         process_start = time.time()
@@ -456,16 +475,30 @@ class BaseAgent(ABC):
                 "execution_log": self.execution_log + [{"node": "error", "timestamp": time.time(), "input": query, "output": str(e)}]
             }
         
-    def ask(self, query: str, thread_id: str = "default", recursion_limit: Optional[int] = None):
-        """向Agent提问"""
+    def ask(
+        self,
+        query: str,
+        thread_id: str = "default",
+        recursion_limit: Optional[int] = None,
+        disable_cache: bool = False,
+    ):
+        """向Agent提问
+
+        Args:
+            query: 用户问题
+            thread_id: 会话/线程ID
+            recursion_limit: LangGraph 递归限制
+            disable_cache: 若为 True，则跳过缓存读写（用于测量纯检索+生成耗时）
+        """
         overall_start = time.time()
         
         # 确保查询字符串是干净的
         safe_query = query.strip()
         
-        cached_result = self._check_all_caches(safe_query, thread_id)
-        if cached_result:
-            return cached_result
+        if not disable_cache:
+            cached_result = self._check_all_caches(safe_query, thread_id)
+            if cached_result:
+                return cached_result
         
         # 未命中缓存，执行标准流程
         process_start = time.time()
@@ -480,7 +513,9 @@ class BaseAgent(ABC):
         config = {
             "configurable": {
                 "thread_id": thread_id,
-                "recursion_limit": recursion_value
+                "recursion_limit": recursion_value,
+                # 传递给子类节点，允许其跳过内部缓存读写
+                "disable_cache": disable_cache,
             }
         }
         
@@ -493,10 +528,8 @@ class BaseAgent(ABC):
             answer = chat_history[-1].content
             
             # 缓存处理结果 - 同时更新会话缓存和全局缓存
-            if answer and len(answer) > 10:
-                # 更新会话缓存
+            if (not disable_cache) and answer and len(answer) > 10:
                 self.cache_manager.set(safe_query, answer, thread_id=thread_id)
-                # 更新全局缓存
                 self.global_cache_manager.set(safe_query, answer)
             
             process_time = time.time() - process_start

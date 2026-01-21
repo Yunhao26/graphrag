@@ -1,8 +1,22 @@
-from typing import Dict, Any
+import os
+from typing import Any, Dict, Optional
 import pandas as pd
 from neo4j import GraphDatabase, Result
 from langchain_neo4j import Neo4jGraph
 from graphrag_agent.config.settings import NEO4J_CONFIG
+
+
+class _DummyGraph:
+    """Neo4j 不可用时的降级实现（保证服务能启动）。"""
+
+    def __init__(self, reason: str = "") -> None:
+        self.reason = reason or "Neo4j 不可用"
+
+    def refresh_schema(self) -> None:
+        return None
+
+    def query(self, _query: str, _params: Optional[dict] = None):
+        return []
 
 
 class DBConnectionManager:
@@ -26,21 +40,44 @@ class DBConnectionManager:
         self.neo4j_username = NEO4J_CONFIG["username"]
         self.neo4j_password = NEO4J_CONFIG["password"]
         self.max_pool_size = NEO4J_CONFIG["max_pool_size"]
-        
-        # 初始化Neo4j驱动
-        self.driver = GraphDatabase.driver(
-            self.neo4j_uri,
-            auth=(self.neo4j_username, self.neo4j_password),
-            max_connection_pool_size=self.max_pool_size
-        )
-        
-        # 初始化LangChain Neo4j图实例
-        self.graph = Neo4jGraph(
-            url=self.neo4j_uri,
-            username=self.neo4j_username,
-            password=self.neo4j_password,
-            refresh_schema=NEO4J_CONFIG["refresh_schema"],
-        )
+
+        # 运行态标志：用于前端/服务端提示当前是否真的可用 Neo4j
+        self.neo4j_available = False
+
+        # 默认给一个可用的 graph 对象，避免 import 阶段直接崩溃
+        self.driver = None
+        self.graph = _DummyGraph("Neo4j 尚未初始化")
+
+        # 允许通过环境变量强制禁用 Neo4j（便于本地先把服务/界面跑起来）
+        if os.getenv("GRAPHRAG_DISABLE_NEO4J", "0").lower() in {"1", "true", "yes", "y", "on"}:
+            self.graph = _DummyGraph("已通过 GRAPHRAG_DISABLE_NEO4J 禁用 Neo4j")
+        elif not (self.neo4j_uri and self.neo4j_username and self.neo4j_password):
+            self.graph = _DummyGraph("Neo4j 环境变量未配置（NEO4J_URI/USERNAME/PASSWORD）")
+        else:
+            # 初始化Neo4j驱动（通常不会立刻连库；真正连接发生在执行查询时）
+            try:
+                self.driver = GraphDatabase.driver(
+                    self.neo4j_uri,
+                    auth=(self.neo4j_username, self.neo4j_password),
+                    max_connection_pool_size=self.max_pool_size,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self.driver = None
+                self.graph = _DummyGraph(f"初始化 Neo4j driver 失败: {exc}")
+            else:
+                # 初始化LangChain Neo4j图实例（会 verify_connectivity；Neo4j 未启动会抛异常）
+                try:
+                    self.graph = Neo4jGraph(
+                        url=self.neo4j_uri,
+                        username=self.neo4j_username,
+                        password=self.neo4j_password,
+                        refresh_schema=NEO4J_CONFIG["refresh_schema"],
+                    )
+                    self.neo4j_available = True
+                except Exception as exc:  # noqa: BLE001
+                    # 启动阶段不要因为 Neo4j 不可用而崩溃，改为降级。
+                    self.graph = _DummyGraph(f"无法连接 Neo4j，已降级为 DummyGraph: {exc}")
+                    self.neo4j_available = False
         
         # 连接池配置
         self.session_pool = []
@@ -67,6 +104,10 @@ class DBConnectionManager:
         返回:
             pd.DataFrame: 查询结果DataFrame
         """
+        if self.driver is None:
+            raise RuntimeError(
+                "Neo4j driver 未初始化（None）。请确认 Neo4j 正在运行，且 NEO4J_URI/NEO4J_USERNAME/NEO4J_PASSWORD 配置正确。"
+            )
         return self.driver.execute_query(
             cypher,
             parameters_=params,
@@ -80,6 +121,10 @@ class DBConnectionManager:
         返回:
             neo4j.Session: Neo4j会话
         """
+        if self.driver is None:
+            raise RuntimeError(
+                "Neo4j driver 未初始化（None），无法创建 session。请检查 Neo4j 连接配置与服务状态。"
+            )
         if self.session_pool:
             # 从池中获取会话
             return self.session_pool.pop()

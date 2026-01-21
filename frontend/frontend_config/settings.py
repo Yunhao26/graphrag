@@ -6,6 +6,14 @@ from graphrag_agent.config.settings import examples as eg
 
 load_dotenv()
 
+# IMPORTANT:
+# `.env` 中若写了 `OPENAI_BASE_URL=`（空值），python-dotenv 会把它注入到环境变量里；
+# OpenAI / httpx 会把空 base_url 当成“已配置”，从而触发：
+#   httpx.UnsupportedProtocol -> openai.APIConnectionError("Connection error.")
+# 核心配置里已做过清理，但本文件再次 load_dotenv() 会把空值重新写回。
+if (os.getenv("OPENAI_BASE_URL") or "").strip() == "":
+    os.environ.pop("OPENAI_BASE_URL", None)
+
 
 def _get_env_bool(key: str, default: bool) -> bool:
     """读取布尔型环境变量"""
@@ -28,7 +36,15 @@ def _get_env_int(key: str, default: int) -> int:
 
 # ===== 前端接口与会话配置 =====
 
-API_URL = os.getenv("FRONTEND_API_URL", "http://localhost:8000")  # 后端接口地址
+# 后端接口地址：本项目默认后端启动在 8002（避免 Windows 上 8000 端口冲突）。
+# 如需覆盖，请设置环境变量 FRONTEND_API_URL。
+#
+# 注意：不要在这里强制改写用户配置的端口；只在未设置时使用默认值。
+_raw_api_url = (os.getenv("FRONTEND_API_URL") or "").strip()
+if not _raw_api_url:
+    API_URL = "http://localhost:8002"
+else:
+    API_URL = _raw_api_url.rstrip("/")
 
 DEFAULT_AGENT_TYPE = os.getenv("FRONTEND_DEFAULT_AGENT", "naive_rag_agent")  # 默认Agent
 DEFAULT_DEBUG_MODE = _get_env_bool("FRONTEND_DEFAULT_DEBUG", False)  # 默认是否开启调试

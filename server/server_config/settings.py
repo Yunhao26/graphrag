@@ -6,6 +6,14 @@ from graphrag_agent.config.settings import workers as core_workers
 
 load_dotenv()
 
+# IMPORTANT:
+# `.env` 中若写了 `OPENAI_BASE_URL=`（空值），python-dotenv 会把它注入到环境变量里；
+# OpenAI / httpx 会把空 base_url 当成“已配置”，从而触发：
+#   httpx.UnsupportedProtocol -> openai.APIConnectionError("Connection error.")
+# 核心配置里已做过清理，但本文件再次 load_dotenv() 会把空值重新写回。
+if (os.getenv("OPENAI_BASE_URL") or "").strip() == "":
+    os.environ.pop("OPENAI_BASE_URL", None)
+
 
 def _get_env_int(key: str, default: int) -> int:
     """读取整型环境变量，未设置时返回默认值"""
@@ -29,7 +37,7 @@ def _get_env_bool(key: str, default: bool) -> bool:
 # ===== FastAPI / Uvicorn 运行参数 =====
 
 SERVER_HOST = os.getenv("SERVER_HOST", "0.0.0.0")  # 服务监听地址
-SERVER_PORT = _get_env_int("SERVER_PORT", 8000)  # 服务端口
+SERVER_PORT = _get_env_int("SERVER_PORT", 8002)  # 服务端口（默认与前端一致：8002）
 SERVER_RELOAD = _get_env_bool("SERVER_RELOAD", False)  # 热重载开关
 SERVER_LOG_LEVEL = os.getenv("SERVER_LOG_LEVEL", "info")  # 日志等级
 

@@ -1,11 +1,78 @@
-import faiss
-import pickle
+from __future__ import annotations
+
 import os
+import pickle
 import threading
-from typing import List, Tuple, Dict, Any
+from typing import Any, Dict, List, Tuple
+
+import numpy as np
+
+try:
+    import faiss  # type: ignore
+except Exception:  # pragma: no cover - optional dependency (not always available on Windows)
+    faiss = None
 from .embeddings import EmbeddingProvider, get_cache_embedding_provider
 
 from graphrag_agent.config.settings import similarity_threshold as st
+
+
+class _NumpyIndexFlatIP:
+    """Fallback minimal (NumPy) de FAISS IndexFlatIP pour la recherche exacte par produit scalaire."""
+
+    def __init__(self, dimension: int):
+        self.dimension = dimension
+        self.vectors = np.empty((0, dimension), dtype=np.float32)
+
+    @property
+    def ntotal(self) -> int:
+        return int(self.vectors.shape[0])
+
+    def add(self, x: np.ndarray) -> None:
+        if x is None:
+            return
+        x = np.asarray(x, dtype=np.float32)
+        if x.ndim == 1:
+            x = x.reshape(1, -1)
+        if x.shape[1] != self.dimension:
+            raise ValueError(f"dimension mismatch: expected {self.dimension}, got {x.shape[1]}")
+        self.vectors = np.vstack([self.vectors, x])
+
+    def search(self, q: np.ndarray, k: int) -> Tuple[np.ndarray, np.ndarray]:
+        if self.ntotal == 0 or k <= 0:
+            return (
+                np.empty((1, 0), dtype=np.float32),
+                np.empty((1, 0), dtype=np.int64),
+            )
+
+        q = np.asarray(q, dtype=np.float32)
+        if q.ndim == 1:
+            q = q.reshape(1, -1)
+        if q.shape[1] != self.dimension:
+            raise ValueError(f"dimension mismatch: expected {self.dimension}, got {q.shape[1]}")
+
+        # produit scalaire (les embeddings sont déjà normalisés dans EmbeddingProvider)
+        scores_all = q @ self.vectors.T  # (1, n)
+        n = scores_all.shape[1]
+        k_eff = min(int(k), int(n))
+
+        # Top-k indices (desc)
+        idx_part = np.argpartition(-scores_all[0], k_eff - 1)[:k_eff]
+        idx_sorted = idx_part[np.argsort(-scores_all[0][idx_part])]
+
+        scores = scores_all[0][idx_sorted].astype(np.float32, copy=False)
+        indices = idx_sorted.astype(np.int64, copy=False)
+
+        # match FAISS shape: (1, k)
+        return scores.reshape(1, -1), indices.reshape(1, -1)
+
+    def reset(self) -> None:
+        self.vectors = np.empty((0, self.dimension), dtype=np.float32)
+
+    def save(self, file_path: str) -> None:
+        np.save(file_path, self.vectors)
+
+    def load(self, file_path: str) -> None:
+        self.vectors = np.load(file_path).astype(np.float32, copy=False)
 
 
 class VectorSimilarityMatcher:
@@ -30,9 +97,12 @@ class VectorSimilarityMatcher:
         self.max_vectors = max_vectors
         self.index_file = index_file
         
-        # 初始化FAISS索引
+        # 初始化索引（FAISS si disponible, sinon fallback NumPy)
         self.dimension = self.embedding_provider.get_dimension()
-        self.index = faiss.IndexFlatIP(self.dimension)
+        if faiss is not None:
+            self.index = faiss.IndexFlatIP(self.dimension)
+        else:
+            self.index = _NumpyIndexFlatIP(self.dimension)
         
         # 存储键到向量的映射
         self.key_to_index = {}
@@ -170,9 +240,13 @@ class VectorSimilarityMatcher:
                     'next_index': self._next_index
                 }
                 
-                # 保存FAISS索引
+                # 保存索引（FAISS 或 NumPy）
                 if self.index.ntotal > 0:
-                    faiss.write_index(self.index, f"{file_path}.faiss")
+                    if faiss is not None:
+                        faiss.write_index(self.index, f"{file_path}.faiss")
+                    else:
+                        # NumPy fallback: save vectors to .npy
+                        self.index.save(f"{file_path}.npy")
                 
                 # 保存映射关系
                 with open(f"{file_path}.pkl", 'wb') as f:
@@ -192,17 +266,24 @@ class VectorSimilarityMatcher:
                 self.key_to_query = data.get('key_to_query', {})
                 self._next_index = data.get('next_index', 0)
             
-            # 加载FAISS索引
+            # Charger l'index FAISS ou NumPy, sinon reconstruire
             faiss_file = f"{self.index_file}.faiss"
-            if os.path.exists(faiss_file):
+            npy_file = f"{self.index_file}.npy"
+
+            if faiss is not None and os.path.exists(faiss_file):
                 self.index = faiss.read_index(faiss_file)
+            elif os.path.exists(npy_file):
+                self.index = _NumpyIndexFlatIP(self.dimension)
+                self.index.load(npy_file)
             else:
-                # 如果FAISS文件不存在，重建索引
                 self._rebuild_index()
                 
         except Exception as e:
             print(f"加载向量索引失败: {e}")
-            self.index = faiss.IndexFlatIP(self.dimension)
+            if faiss is not None:
+                self.index = faiss.IndexFlatIP(self.dimension)
+            else:
+                self.index = _NumpyIndexFlatIP(self.dimension)
             self.key_to_index.clear()
             self.index_to_key.clear()
             self.key_to_context.clear()
@@ -214,8 +295,11 @@ class VectorSimilarityMatcher:
         if not self.key_to_query:
             return
         
-        # 重新创建索引
-        self.index = faiss.IndexFlatIP(self.dimension)
+        # 重新创建索引（FAISS 或 NumPy）
+        if faiss is not None:
+            self.index = faiss.IndexFlatIP(self.dimension)
+        else:
+            self.index = _NumpyIndexFlatIP(self.dimension)
         
         # 重新添加所有向量
         for cache_key, query in self.key_to_query.items():

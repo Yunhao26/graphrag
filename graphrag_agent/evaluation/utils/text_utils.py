@@ -1,5 +1,6 @@
 import re
 import string
+import unicodedata
 from typing import List, Dict
 
 def normalize_answer(s: str) -> str:
@@ -12,19 +13,37 @@ def normalize_answer(s: str) -> str:
     Returns:
         str: 标准化后的文本
     """
+    def strip_accents(text: str) -> str:
+        # Convert accents to their base characters (é -> e) for robust matching in FR.
+        normalized = unicodedata.normalize("NFKD", text)
+        return "".join(ch for ch in normalized if not unicodedata.combining(ch))
+
     def remove_articles(text: str) -> str:
-        return re.sub(r"\b(a|an|the|一个|一种|这个|那个)\b", " ", text)
+        # English + Chinese demo + French articles/prepositions (for FR-aligned evaluation)
+        # Keep this list compact; normalization is only for scoring (EM/F1/keypoints).
+        return re.sub(
+            r"\b("
+            r"a|an|the|"
+            r"un|une|des|du|de|d|le|la|les|l|au|aux|"
+            r"一个|一种|这个|那个"
+            r")\b",
+            " ",
+            text,
+        )
     
     def white_space_fix(text: str) -> str:
         return " ".join(text.split())
     
     def remove_punc(text: str) -> str:
-        exclude = set(string.punctuation + "，。！？《》【】""''：；（）、")
+        exclude = set(string.punctuation + "，。！？《》【】“”‘’：；（）、「」、«»…")
         return "".join(ch for ch in text if ch not in exclude)
     
     def lower(text: str) -> str:
         return text.lower()
     
+    # Normalize apostrophes so "l’assurance" -> "l assurance"
+    s = (s or "").replace("’", "'").replace("'", " ")
+    s = strip_accents(s)
     return white_space_fix(remove_articles(remove_punc(lower(s))))
 
 

@@ -5,14 +5,63 @@ from typing import Dict, List, AsyncGenerator
 from fastapi import HTTPException
 import json
 import asyncio
+import os
 
 from services.agent_service import agent_manager
 from services.kg_service import extract_kg_from_message
 from utils.concurrent import chat_manager, feedback_manager
 
+# region agent log
+def _dbg(hypothesisId: str, location: str, message: str, data: Dict) -> None:
+    try:
+        with open(r"c:\Users\ZHOU\graph-rag-agent\.cursor\debug.log", "a", encoding="utf-8") as f:
+            f.write(
+                json.dumps(
+                    {
+                        "sessionId": "debug-session",
+                        "runId": "pre-fix",
+                        "hypothesisId": hypothesisId,
+                        "location": location,
+                        "message": message,
+                        "data": data,
+                        "timestamp": int(time.time() * 1000),
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+    except Exception:
+        pass
+# endregion
+
+# region agent log
+def _dbg_stream(hypothesisId: str, location: str, message: str, data: Dict) -> None:
+    try:
+        log_path = r"c:\Users\ZHOU\graph-rag-agent\.cursor\debug.log"
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(
+                json.dumps(
+                    {
+                        "sessionId": "debug-session",
+                        "runId": "pre-fix",
+                        "hypothesisId": hypothesisId,
+                        "location": location,
+                        "message": message,
+                        "data": data,
+                        "timestamp": int(time.time() * 1000),
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+    except Exception:
+        pass
+# endregion
 
 async def process_chat(message: str, session_id: str, debug: bool = False, agent_type: str = "hybrid_agent", 
-                       use_deeper_tool: bool = True, show_thinking: bool = False) -> Dict:
+                       use_deeper_tool: bool = True, show_thinking: bool = False,
+                       disable_cache: bool = False) -> Dict:
     """
     处理聊天请求
     
@@ -40,6 +89,12 @@ async def process_chat(message: str, session_id: str, debug: bool = False, agent
         )
     
     try:
+        _dbg(
+            "SVC-H1",
+            "chat_service.py:process_chat",
+            "entry",
+            {"agent_type": agent_type, "debug": debug, "disable_cache": disable_cache, "msg_len": len(message or "")},
+        )
         # 更新操作时间戳
         chat_manager.update_timestamp(lock_key)
         
@@ -48,46 +103,32 @@ async def process_chat(message: str, session_id: str, debug: bool = False, agent
             selected_agent = agent_manager.get_agent(agent_type)
             if agent_type == "deep_research_agent":
                 selected_agent.is_deeper_tool(use_deeper_tool)
+            _dbg(
+                "SVC-H2",
+                "chat_service.py:process_chat",
+                "agent selected",
+                {"agent_type": agent_type, "agent_class": selected_agent.__class__.__name__},
+            )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
         
         # 首先尝试快速路径 - 跳过完整处理
-        try:
-            start_fast = time.time()
-            fast_result = selected_agent.check_fast_cache(message, session_id)
-            
-            if fast_result:
-                print(f"API快速路径命中: {time.time() - start_fast:.4f}s")
+        #
+        # Debug 模式下优先保证“可追溯性/一致性”（sources/graph 要可用），
+        # 因此默认跳过快速缓存命中，避免旧缓存引用到已变更的 Chunk ID。
+        # 当 disable_cache=True（用于测量“纯检索+生成耗时”）时，必须跳过所有缓存检查。
+        if (not debug) and (not disable_cache):
+            try:
+                start_fast = time.time()
+                fast_result = selected_agent.check_fast_cache(message, session_id)
                 
-                # 在调试模式下，需要提供额外信息
-                if debug:
-                    # 提供模拟的执行日志
-                    mock_log = [{
-                        "node": "fast_cache_hit", 
-                        "timestamp": time.time(), 
-                        "input": message, 
-                        "output": "高质量缓存命中，跳过完整处理"
-                    }]
-                    
-                    # 尝试提取图谱数据，对deep_research_agent禁用
-                    kg_data = {"nodes": [], "links": []}
-                    if agent_type != "deep_research_agent":
-                        try:
-                            kg_data = extract_kg_from_message(fast_result)
-                        except:
-                            kg_data = {"nodes": [], "links": []}
-                        
-                    return {
-                        "answer": fast_result,
-                        "execution_log": mock_log,
-                        "kg_data": kg_data
-                    }
-                else:
+                if fast_result:
+                    print(f"API快速路径命中: {time.time() - start_fast:.4f}s")
                     # 标准模式直接返回答案
                     return {"answer": fast_result}
-        except Exception as e:
-            # 快速路径失败，继续常规流程
-            print(f"快速路径检查失败: {e}")
+            except Exception as e:
+                # 快速路径失败，继续常规流程
+                print(f"快速路径检查失败: {e}")
         
         # 检查是否为deep_research_agent且是否显示思考过程
         show_thinking = agent_type == "deep_research_agent"
@@ -145,6 +186,7 @@ async def process_chat(message: str, session_id: str, debug: bool = False, agent
                 result = selected_agent.ask_with_trace(
                     message, 
                     thread_id=session_id,
+                    disable_cache=True,
                 )
                 
                 # 从结果中提取知识图谱数据
@@ -183,15 +225,36 @@ async def process_chat(message: str, session_id: str, debug: bool = False, agent
                     )
                 else:
                     # 其他Agent类型不支持show_thinking参数
-                    answer = selected_agent.ask(
-                        message, 
-                        thread_id=session_id
-                    )
-                return {"answer": answer}
+                    # latency_ms 计时口径：仅统计 agent.ask（检索+生成），
+                    # 不包含锁/缓存检查/序列化（disable_cache=True 时跳过缓存）。
+                    start_agent = time.perf_counter()
+                    try:
+                        answer = selected_agent.ask(
+                            message,
+                            thread_id=session_id,
+                            disable_cache=disable_cache,
+                        )
+                    except TypeError:
+                        # 兼容不支持 disable_cache 参数的 Agent（如部分封装类）
+                        answer = selected_agent.ask(message, thread_id=session_id)
+                    latency_ms = (time.perf_counter() - start_agent) * 1000.0
+
+                return {"answer": answer, "latency_ms": latency_ms}
+    except HTTPException:
+        # 保留 FastAPI 的语义状态码（如 400 / 429 等）
+        raise
     except Exception as e:
+        # 兜底：避免直接 500 让前端拿不到 `answer` 字段（尤其是 fusion_agent 可能抛异常）
+        # 这里返回一个可展示的错误消息，便于在 UI 中定位问题。
         print(f"处理聊天请求时出错: {str(e)}")
         traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(e))
+        return {
+            "answer": (
+                "抱歉，处理您的问题时遇到了错误。"
+                "请稍后再试或检查模型/网络配置。错误详情: "
+                f"{str(e)}"
+            )
+        }
     finally:
         # 释放锁
         chat_manager.release_lock(lock_key)
@@ -227,11 +290,22 @@ async def process_chat_stream(
     # 非阻塞方式尝试获取锁
     lock_acquired = chat_manager.try_acquire_lock(lock_key)
     if not lock_acquired:
-        # 返回错误流
-        yield json.dumps({"status": "error", "message": "当前有其他请求正在处理，请稍后再试"})
+        # 返回错误流（用 dict，避免被外层当作普通 token 再次封装）
+        yield {"status": "error", "message": "当前有其他请求正在处理，请稍后再试"}
         return
     
     try:
+        _dbg_stream(
+            "S-H1",
+            "chat_service.py:process_chat_stream",
+            "entry",
+            {
+                "agent_type": agent_type,
+                "debug": debug,
+                "show_thinking": show_thinking,
+                "msg_len": len(message or ""),
+            },
+        )
         # 更新操作时间戳
         chat_manager.update_timestamp(lock_key)
         
@@ -240,8 +314,14 @@ async def process_chat_stream(
             selected_agent = agent_manager.get_agent(agent_type)
             if agent_type == "deep_research_agent":
                 selected_agent.is_deeper_tool(use_deeper_tool)
+            _dbg_stream(
+                "S-H2",
+                "chat_service.py:process_chat_stream",
+                "agent selected",
+                {"agent_type": agent_type, "agent_class": selected_agent.__class__.__name__},
+            )
         except ValueError as e:
-            yield json.dumps({"status": "error", "message": str(e)})
+            yield {"status": "error", "message": str(e)}
             return
         
         # 首先尝试快速路径缓存
@@ -288,6 +368,12 @@ async def process_chat_stream(
                     # 这是思考步骤
                     thinking_step = True
                     thinking_content += chunk
+                    _dbg_stream(
+                        "DR-H4",
+                        "chat_service.py:process_chat_stream",
+                        "thinking chunk contains CN marker",
+                        {"marker": "[深度研究]" if "[深度研究]" in chunk else "[KB检索]", "chunk_head": chunk[:40]},
+                    )
                     yield json.dumps({"status": "thinking", "content": chunk})
                 else:
                     # 正常内容
@@ -358,7 +444,19 @@ async def process_chat_stream(
                     await asyncio.sleep(0.01)  # 小延迟模拟流式输出
             else:
                 # 非调试模式，简单获取答案
+                _dbg_stream(
+                    "FUS-H4",
+                    "chat_service.py:process_chat_stream",
+                    "fallback to non-stream ask",
+                    {"agent_type": agent_type, "agent_class": selected_agent.__class__.__name__},
+                )
                 answer = selected_agent.ask(message, thread_id=session_id)
+                _dbg_stream(
+                    "FUS-H5",
+                    "chat_service.py:process_chat_stream",
+                    "non-stream ask returned",
+                    {"answer_len": len(answer or ""), "is_default_no_answer": answer == "未能生成回答"},
+                )
                 
                 # 分块发送响应以模拟流式输出
                 chunk_size = 10  # 每个块的字符数
@@ -373,7 +471,8 @@ async def process_chat_stream(
     except Exception as e:
         print(f"处理聊天请求时出错: {str(e)}")
         print(traceback.format_exc())
-        yield json.dumps({"status": "error", "message": str(e)})
+        # 用 dict，避免前端把 JSON 字符串当成 token 丢弃后触发 fallback
+        yield {"status": "error", "message": str(e)}
     finally:
         # 释放锁
         chat_manager.release_lock(lock_key)

@@ -22,6 +22,9 @@ from graphrag_agent.config.settings import (
     CHUNK_SIZE,
     OVERLAP,
     MAX_WORKERS, BATCH_SIZE,
+    LLM_BATCH_SIZE,
+    GRAPH_EXTRACT_MODE,
+    GRAPH_EXTRACT_BATCH_THRESHOLD,
 )
 from graphrag_agent.config.neo4jdb import get_db_manager
 from graphrag_agent.pipelines.ingestion.document_processor import DocumentProcessor
@@ -106,7 +109,7 @@ class KnowledgeGraphBuilder:
                 entity_types,
                 relationship_types,
                 max_workers=MAX_WORKERS,
-                batch_size=5  # LLM批处理大小保持小一些以确保质量
+                batch_size=LLM_BATCH_SIZE  # batch LLM (configurable via env)
             )
             
             # 输出使用的参数
@@ -245,18 +248,27 @@ class KnowledgeGraphBuilder:
                             doc["chunks"]
                         ])
                 
-                # 根据数据集大小选择处理方法
-                if total_chunks > 100:
-                    # 对于大型数据集使用批处理模式
+                # Choisir la stratégie d'extraction (configurable)
+                # - auto: batch si total_chunks > GRAPH_EXTRACT_BATCH_THRESHOLD, sinon parallel
+                # - batch: forcer batch
+                # - parallel: forcer parallel (utilise MAX_WORKERS)
+                use_batch = False
+                if GRAPH_EXTRACT_MODE == "batch":
+                    use_batch = True
+                elif GRAPH_EXTRACT_MODE == "parallel":
+                    use_batch = False
+                else:  # auto
+                    use_batch = total_chunks > GRAPH_EXTRACT_BATCH_THRESHOLD
+
+                if use_batch:
                     processed_file_contents = self.entity_extractor.process_chunks_batch(
                         file_contents_format,
-                        progress_callback
+                        progress_callback,
                     )
                 else:
-                    # 对于小型数据集使用标准并行处理
                     processed_file_contents = self.entity_extractor.process_chunks(
                         file_contents_format,
-                        progress_callback
+                        progress_callback,
                     )
                 
                 # 将处理结果合并回文档数据

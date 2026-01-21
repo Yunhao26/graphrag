@@ -5,6 +5,7 @@ import pandas as pd
 import time
 from collections import defaultdict
 import threading
+import functools
 
 def display_performance_stats():
     """显示性能统计信息"""
@@ -132,6 +133,7 @@ def get_performance_collector():
 def monitor_performance(endpoint=None):
     """监控函数性能的装饰器"""
     def decorator(func):
+        @functools.wraps(func)
         def wrapper(*args, **kwargs):
             start_time = time.time()
             result = func(*args, **kwargs)
@@ -157,6 +159,8 @@ def monitor_performance(endpoint=None):
                 })
             
             return result
+        # 标记：用于避免重复动态装饰导致层层嵌套
+        wrapper._perf_wrapped = True  # type: ignore[attr-defined]
         return wrapper
     return decorator
 
@@ -301,7 +305,15 @@ def display_enhanced_performance_stats():
 def decorate_api_functions():
     """为API函数添加性能监控装饰器"""
     try:
-        from frontend.utils.api import send_message, send_feedback, get_knowledge_graph, get_source_content
+        # 注意：当前前端运行方式是 `streamlit run frontend/app.py`，
+        # 其中 `frontend/` 目录本身并不是一个 Python 包（缺少 __init__.py）。
+        # 因此前端代码中统一使用 `utils.*` / `components.*` / `frontend_config.*` 这种导入方式。
+        #
+        # 另外：Streamlit 每次交互都会重跑脚本，动态装饰若不做保护会造成函数被重复包裹。
+        if st.session_state.get("_api_functions_decorated", False):
+            return True
+
+        from utils.api import send_message, send_feedback, get_knowledge_graph, get_source_content
         
         # 装饰原始函数
         original_send_message = send_message
@@ -327,11 +339,16 @@ def decorate_api_functions():
             return original_get_source_content(*args, **kwargs)
         
         # 替换原始函数
-        import frontend.utils.api
-        frontend.utils.api.send_message = monitored_send_message
-        frontend.utils.api.send_feedback = monitored_send_feedback
-        frontend.utils.api.get_knowledge_graph = monitored_get_knowledge_graph
-        frontend.utils.api.get_source_content = monitored_get_source_content
+        # 注意：如果其他模块使用 `from utils.api import send_message` 这种方式导入，
+        # 这里替换模块属性不会影响那些已绑定的局部引用。当前 `utils/api.py` 内也已经
+        # 通过 @monitor_performance 做了装饰，这里更多是作为兼容入口。
+        import utils.api as api_module
+        api_module.send_message = monitored_send_message
+        api_module.send_feedback = monitored_send_feedback
+        api_module.get_knowledge_graph = monitored_get_knowledge_graph
+        api_module.get_source_content = monitored_get_source_content
+
+        st.session_state["_api_functions_decorated"] = True
         
         return True
     except Exception as e:
@@ -347,7 +364,9 @@ def init_performance_monitoring():
     # 记录页面加载
     collector.record_page_load()
     
-    # 装饰API函数
+    # 装饰API函数（可选）
+    # - `utils/api.py` 内已直接使用 @monitor_performance 装饰常用 API 函数
+    # - Streamlit 每次交互会重跑脚本，动态装饰必须幂等，否则会导致重复包裹
     decorate_api_functions()
     
     return collector

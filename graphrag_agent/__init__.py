@@ -11,6 +11,12 @@ GraphRAG Agent - 基于图的综合RAG系统
 
 __version__ = "0.1.0"
 
+# Windows 兼容性修复：
+# graphdatascience 会在导入时加载一些依赖库；若它先于 torch 被导入，
+# torch 在 Windows 上可能出现 WinError 1114（c10.dll 初始化失败）。
+# 先导入 torch 可以避免该冲突（torch -> graphdatascience 顺序可正常工作）。
+import torch  # noqa: F401
+
 # ============ 1. 文档处理模块 ============
 from graphrag_agent.pipelines.ingestion import (
     DocumentProcessor,
